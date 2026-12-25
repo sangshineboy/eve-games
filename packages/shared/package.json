@@ -1,0 +1,17 @@
+{
+  "name": "@eve-games/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./eveAssets": "./src/eveAssets.js",
+    "./format": "./src/format.js",
+    "./storage": "./src/storage.js",
+    "./share": "./src/share.js",
+    "./siteCompliance": "./src/siteCompliance.js",
+    "./visitorCounts": "./src/visitorCounts.js",
+    "./playCounts": "./src/playCounts.js",
+    "./theme": "./src/theme.js"
+  }
+}

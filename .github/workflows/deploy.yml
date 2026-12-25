@@ -1,0 +1,74 @@
+name: Build & Deploy Static Site
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-static-site
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run test suite
+        run: pnpm test
+
+      - name: Build unified hub & all mini-games
+        run: pnpm build
+
+      - name: Check deploy configuration
+        id: deploy_cfg
+        env:
+          HAS_KEY: ${{ secrets.SSH_KEY != '' }}
+          HAS_HOST: ${{ secrets.REMOTE_HOST != '' }}
+          HAS_TARGET: ${{ secrets.REMOTE_TARGET != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ] && [ "$HAS_HOST" = "true" ] && [ "$HAS_TARGET" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Deploy secrets not fully configured; skipping upload."
+          fi
+
+      - name: Deploy static bundle via SSH/rsync
+        if: steps.deploy_cfg.outputs.ready == 'true'
+        uses: easingthemes/ssh-deploy@v5.1.2
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_KEY }}
+          REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
+          REMOTE_USER: ${{ secrets.REMOTE_USER || 'root' }}
+          TARGET: ${{ secrets.REMOTE_TARGET }}
+          SOURCE: "dist/"
+          ARGS: "-rltgoDzvO --delete --exclude=.user.ini --exclude=.well-known --exclude=.htaccess --exclude=site-health.json"
+
+      - name: Verify deployed site availability
+        if: vars.HEALTHCHECK_URL != ''
+        env:
+          HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL }}
+        run: curl -fsSL --retry 3 --retry-delay 5 --max-time 15 -o /dev/null "$HEALTHCHECK_URL"

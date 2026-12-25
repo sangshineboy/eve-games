@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#040814" />
+    <script>
+      (function () {
+        try {
+          var m = document.cookie.match(/(?:^|;\s*)eve_theme=(dark|light)(?:;|$)/i);
+          var t = m ? m[1].toLowerCase() : localStorage.getItem('eve-games:theme:v1');
+          var theme = t === 'light' || t === 'dark' ? t : 'dark';
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.classList.toggle('dark', theme === 'dark');
+          document.documentElement.classList.toggle('light', theme === 'light');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#040814' : '#f1f5f9');
+        } catch (e) {}
+      })();
+    </script>
+    <meta
+      name="description"
+      content="星海漫游笔记 · EVE 小游戏合集（games.eve梗指南.top）：纯前端免费无广告的新伊甸趣味网页小游戏，含《合成大泰坦》等作品。"
+    />
+    <title>星海漫游笔记 · 小游戏合集</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%237dd3fc'/%3E%3Cstop offset='55%25' stop-color='%230284c7'/%3E%3Cstop offset='100%25' stop-color='%23082f49'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='29' fill='url(%23g)' stroke='%23facc15' stroke-width='3'/%3E%3Cpolygon points='32,12 48,32 32,52 16,32' fill='%23fef08a'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div class="hub-shell">
+      <!-- 顶栏导航 -->
+      <header class="hub-header">
+        <div class="hub-brand">
+          <span class="hub-brand__emblem" aria-hidden="true">◆</span>
+          <div class="hub-brand__text">
+            <strong class="hub-brand__title">星海漫游笔记 · 小游戏</strong>
+            <span class="hub-brand__domain mono">games.eve梗指南.top</span>
+          </div>
+        </div>
+
+        <nav class="hub-nav" aria-label="主导航">
+          <a
+            id="hub-main-site"
+            class="nav-pill nav-pill--gold"
+            href="https://xn--eve-0i3e503eduh.top/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span aria-hidden="true">↗</span>
+            <span>返回主站</span>
+          </a>
+          <button id="btn-open-about-top" class="nav-pill" type="button">关于</button>
+          <button
+            id="btn-theme-toggle"
+            class="nav-pill nav-pill--theme"
+            type="button"
+            title="切换浅色 / 深色主题（与主站及子站自动同步）"
+            aria-label="切换浅色或深色主题"
+            aria-pressed="false"
+          >
+            <span id="theme-icon" aria-hidden="true">☀️</span>
+            <span id="theme-label" class="nav-pill__label">浅色</span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- 主内容区 -->
+      <main class="hub-main">
+        <section class="hero-card" aria-labelledby="hero-heading">
+          <div class="hero-card__copy">
+            <span class="hero-kicker mono">NEW EDEN ARCADE // 纯静态前端 · 点开即玩</span>
+            <h1 id="hero-heading" class="hero-title">新伊甸星际小游戏大厅</h1>
+            <p class="hero-desc">
+              专为桌面浏览器与手机 QQ 群打造的 EVE 题材轻量化网页小游戏。零广告、免登录，本机战绩通过浏览器本地存储自动同步至下方大厅战绩墙。
+            </p>
+          </div>
+
+          <div class="hero-telemetry">
+            <div class="telemetry-box">
+              <span class="telemetry-box__label">已上线游戏</span>
+              <strong id="stat-live-count" class="telemetry-box__val mono">1 款</strong>
+            </div>
+            <div class="telemetry-box">
+              <span class="telemetry-box__label">全服累计开局</span>
+              <strong id="stat-global-plays" class="telemetry-box__val telemetry-box__val--gold mono">
+                — 局
+              </strong>
+            </div>
+            <div class="telemetry-box">
+              <span class="telemetry-box__label">本机已玩</span>
+              <strong id="stat-total-plays" class="telemetry-box__val mono">0 局</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- 筛选条 -->
+        <section class="catalog-section" aria-label="小游戏列表">
+          <div class="catalog-toolbar">
+            <h2 class="section-heading">星域游戏机台</h2>
+            <div id="filter-tabs" class="filter-tabs" role="tablist" aria-label="按状态筛选游戏">
+              <button class="filter-tab is-active" type="button" role="tab" aria-selected="true" data-filter="all">
+                全部
+              </button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false" data-filter="live">
+                已上线
+              </button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false" data-filter="coming_soon">
+                筹备中
+              </button>
+            </div>
+          </div>
+
+          <div id="games-grid" class="games-grid"></div>
+        </section>
+
+        <!-- 星海漫游笔记系列子站互联 -->
+        <section class="network-section" aria-label="星海漫游笔记系列站点">
+          <div class="network-header">
+            <h2 class="section-heading">星海漫游笔记 · 系列站点</h2>
+            <span class="network-sub mono">SAME UNIVERSE</span>
+          </div>
+          <div id="friend-links-grid" class="friend-links-grid"></div>
+        </section>
+      </main>
+
+      <!-- 站群标准居中页脚（含访问统计与口径说明） -->
+      <footer class="site-footer">
+        <div class="site-footer__top">
+          <nav class="site-footer__links" aria-label="站点信息与声明">
+            <button id="footer-about" class="footer-link-btn" type="button">关于本站</button>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <button id="footer-notice" class="footer-link-btn" type="button">使用本站前必读</button>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <button id="footer-feedback" class="footer-link-btn" type="button">反馈与申诉</button>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <a
+              id="footer-github"
+              class="footer-link footer-link--github"
+              href="https://github.com/sangshineboy/eve-games"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg class="footer-github-icon" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+              </svg>
+              <span>GitHub 开源仓库</span>
+            </a>
+          </nav>
+
+          <div class="site-footer__stats">
+            <span
+              data-eve-visitor-counts
+              role="status"
+              aria-live="polite"
+              class="footer-visitor-counts mono"
+            >
+              正在加载访问统计…
+            </span>
+            <button
+              id="footer-stats-info"
+              class="footer-stats-btn"
+              type="button"
+              title="查看访问统计口径与 30 分钟防刷新冷却说明"
+            >
+              <span aria-hidden="true">?</span>
+              <span>统计说明</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="site-footer__legal">
+          <span id="footer-copyright">© 2026 星海漫游笔记</span>
+          <span class="footer-sep" aria-hidden="true">·</span>
+          <a
+            id="footer-icp"
+            class="footer-link mono"
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            苏ICP备2026104062号-1
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <!-- 通用信息 / 合规 / 反馈弹窗 -->
+    <div id="info-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="info-modal-title" hidden>
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <span id="info-modal-kicker" class="modal-kicker mono">SITE INFO</span>
+            <h2 id="info-modal-title" class="modal-title">关于本站</h2>
+          </div>
+          <button id="info-modal-close" class="icon-close-btn" type="button" aria-label="关闭弹窗">✕</button>
+        </div>
+        <div id="info-modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,41 @@
+[
+  {
+    "slug": "titan",
+    "title": "合成大泰坦",
+    "englishTitle": "EVE TITAN DROP",
+    "tagline": "物理合成 11 级新伊甸战舰，从太空舱一路手搓泰坦；支持三档难度（简单版可摇一摇救场）、五大阵营真船涂装、90%→10% TiDi 与 QQ 群战损海报。",
+    "path": "./titan/",
+    "status": "live",
+    "badge": "HOT · 物理合成",
+    "accent": "#facc15",
+    "coverTypeId": 11567,
+    "tags": ["物理合成", "休闲摸鱼", "QQ群挑战"],
+    "meta": ["三档难度 · 简单摇一摇", "五大阵营真船", "自动续盘"]
+  },
+  {
+    "slug": "silhouette",
+    "title": "新伊甸舰船辨识",
+    "englishTitle": "HULL SILHOUETTE QUIZ",
+    "tagline": "只看舰船剪影或 3D 局部特征，在倒计时内报出正确船名与黑话外号，检验你是不是合格的 0.0 侦察眼。",
+    "path": "./silhouette/",
+    "status": "coming_soon",
+    "badge": "规划中",
+    "accent": "#38bdf8",
+    "coverTypeId": 33468,
+    "tags": ["识船猜谜", "黑话联动"],
+    "meta": ["筹备中", "即将接入"]
+  },
+  {
+    "slug": "jita-run",
+    "title": "吉他 4-4 货舰突围",
+    "englishTitle": "JITA UNDOCK RUN",
+    "tagline": "驾驶满载高价值货柜的货舰冲出吉他 4-4 空间站，把握秒跳窗口躲避强暴团催化剂齐射，活着把货运出高安。",
+    "path": "./jita-run/",
+    "status": "coming_soon",
+    "badge": "规划中",
+    "accent": "#f97316",
+    "coverTypeId": 16240,
+    "tags": ["反应躲避", "吉他名场面"],
+    "meta": ["筹备中", "即将接入"]
+  }
+]

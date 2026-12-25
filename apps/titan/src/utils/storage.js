@@ -1,0 +1,201 @@
+/**
+ * 本地最高战绩、阵营皮肤与难度模式偏好持久化（纯前端 localStorage）
+ */
+import { formatIsk, saveGameHubSummary } from '@eve-games/shared'
+import {
+  DEFAULT_DIFFICULTY_ID,
+  DEFAULT_FACTION_ID,
+  DIFFICULTY_MODES,
+  getDifficultyMode,
+  getFactionSkin,
+} from '../config/ships.js'
+
+const LEGACY_RECORD_KEY = 'eve_titan_drop_record_v1'
+const RECORD_KEY_PREFIX = 'eve_titan_drop_record_v2_'
+const AUTOSAVE_KEY_PREFIX = 'eve_titan_drop_autosave_v1_'
+const FACTION_STORAGE_KEY = 'eve_titan_drop_faction_v1'
+const DIFFICULTY_STORAGE_KEY = 'eve_titan_drop_difficulty_v1'
+
+const DEFAULT_RECORD = {
+  bestScore: 0,
+  bestTitans: 0,
+  bestTier: 0,
+  totalGames: 0,
+  totalTitans: 0,
+}
+
+function getRecordKey(difficultyId = DEFAULT_DIFFICULTY_ID) {
+  return `${RECORD_KEY_PREFIX}${getDifficultyMode(difficultyId).id}`
+}
+
+function getAutosaveKey(difficultyId = DEFAULT_DIFFICULTY_ID) {
+  return `${AUTOSAVE_KEY_PREFIX}${getDifficultyMode(difficultyId).id}`
+}
+
+/** 读取指定难度的局中自动存档（用于断点续玩） */
+export function loadAutosaveState(difficultyId = DEFAULT_DIFFICULTY_ID) {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(getAutosaveKey(difficultyId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+/** 写入指定难度的局中自动存档 */
+export function saveAutosaveState(state, difficultyId) {
+  const modeId = getDifficultyMode(difficultyId || state?.difficultyId || DEFAULT_DIFFICULTY_ID).id
+  try {
+    if (typeof localStorage === 'undefined') return false
+    if (!state) {
+      localStorage.removeItem(getAutosaveKey(modeId))
+      return true
+    }
+    localStorage.setItem(getAutosaveKey(modeId), JSON.stringify(state))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 清除指定难度的局中自动存档（结算或手动重开时调用） */
+export function clearAutosaveState(difficultyId = DEFAULT_DIFFICULTY_ID) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(getAutosaveKey(difficultyId))
+    }
+  } catch {
+    // 隐私模式安全忽略
+  }
+}
+
+/** 读取已保存的阵营皮肤偏好 */
+export function loadFactionPreference() {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_FACTION_ID
+    const saved = localStorage.getItem(FACTION_STORAGE_KEY)
+    return getFactionSkin(saved || DEFAULT_FACTION_ID).id
+  } catch {
+    return DEFAULT_FACTION_ID
+  }
+}
+
+/** 保存阵营皮肤偏好 */
+export function saveFactionPreference(factionId) {
+  const validId = getFactionSkin(factionId).id
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FACTION_STORAGE_KEY, validId)
+    }
+  } catch {
+    // 隐私模式下忽略
+  }
+  return validId
+}
+
+/** 读取已保存的难度模式偏好 */
+export function loadDifficultyPreference() {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_DIFFICULTY_ID
+    const saved = localStorage.getItem(DIFFICULTY_STORAGE_KEY)
+    return getDifficultyMode(saved || DEFAULT_DIFFICULTY_ID).id
+  } catch {
+    return DEFAULT_DIFFICULTY_ID
+  }
+}
+
+/** 保存难度模式偏好 */
+export function saveDifficultyPreference(difficultyId) {
+  const validId = getDifficultyMode(difficultyId).id
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DIFFICULTY_STORAGE_KEY, validId)
+    }
+  } catch {
+    // 隐私模式下忽略
+  }
+  return validId
+}
+
+function parseRecordJson(raw) {
+  if (!raw) return null
+  const parsed = JSON.parse(raw)
+  return {
+    bestScore: Math.max(0, Number(parsed.bestScore) || 0),
+    bestTitans: Math.max(0, Math.floor(Number(parsed.bestTitans) || 0)),
+    bestTier: Math.max(0, Math.min(10, Math.floor(Number(parsed.bestTier) || 0))),
+    totalGames: Math.max(0, Math.floor(Number(parsed.totalGames) || 0)),
+    totalTitans: Math.max(0, Math.floor(Number(parsed.totalTitans) || 0)),
+  }
+}
+
+/**
+ * 读取指定难度的本地历史最高记录（中等版自动兼容迁移旧版存储键）
+ * @param {string} [difficultyId]
+ */
+export function loadBestRecord(difficultyId = DEFAULT_DIFFICULTY_ID) {
+  const modeId = getDifficultyMode(difficultyId).id
+  try {
+    if (typeof localStorage === 'undefined') return { ...DEFAULT_RECORD }
+    const raw =
+      localStorage.getItem(getRecordKey(modeId)) ||
+      (modeId === DEFAULT_DIFFICULTY_ID ? localStorage.getItem(LEGACY_RECORD_KEY) : null)
+    return parseRecordJson(raw) || { ...DEFAULT_RECORD }
+  } catch {
+    return { ...DEFAULT_RECORD }
+  }
+}
+
+/**
+ * 根据本局结算更新对应难度的历史最高记录
+ * @param {{ score: number, titanCount: number, maxTier: number, difficultyId?: string }} summary
+ * @param {string} [difficultyId]
+ */
+export function saveRunToRecord(summary, difficultyId) {
+  const modeId = getDifficultyMode(difficultyId || summary.difficultyId || DEFAULT_DIFFICULTY_ID).id
+  const prev = loadBestRecord(modeId)
+  const isNewScoreRecord = summary.score > prev.bestScore && summary.score > 0
+  const isNewTitanRecord = summary.titanCount > prev.bestTitans && summary.titanCount > 0
+
+  const next = {
+    bestScore: Math.max(prev.bestScore, Math.round(summary.score || 0)),
+    bestTitans: Math.max(prev.bestTitans, Math.floor(summary.titanCount || 0)),
+    bestTier: Math.max(prev.bestTier, Math.floor(summary.maxTier || 0)),
+    totalGames: prev.totalGames + 1,
+    totalTitans: prev.totalTitans + Math.floor(summary.titanCount || 0),
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(getRecordKey(modeId), JSON.stringify(next))
+    }
+  } catch {
+    // 隐私模式或配额限制时忽略
+  }
+
+  // 同步汇总本机所有难度的最高战绩到大厅首页战绩墙（同域 localStorage 共享）
+  const allModeRecords = DIFFICULTY_MODES.map((m) =>
+    m.id === modeId ? next : loadBestRecord(m.id)
+  )
+  const overallBestTitans = Math.max(...allModeRecords.map((r) => r.bestTitans))
+  const overallBestScore = Math.max(...allModeRecords.map((r) => r.bestScore))
+  const overallTotalPlays = allModeRecords.reduce((sum, r) => sum + r.totalGames, 0)
+
+  saveGameHubSummary('titan', {
+    headline: `最高 ${overallBestTitans} 艘泰坦 · ${formatIsk(overallBestScore)}`,
+    detail: `本机已出击 ${overallTotalPlays} 局（${getDifficultyMode(modeId).name}最新记录）`,
+    totalPlays: overallTotalPlays,
+    bestScore: overallBestScore,
+  })
+
+  return {
+    record: next,
+    prevRecord: prev,
+    isNewScoreRecord,
+    isNewTitanRecord,
+  }
+}

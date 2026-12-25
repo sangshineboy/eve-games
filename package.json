@@ -1,0 +1,18 @@
+{
+  "name": "eve-games",
+  "version": "1.0.0",
+  "private": true,
+  "description": "星海漫游笔记 · EVE 小游戏合集 Monorepo（games.eve梗指南.top）",
+  "type": "module",
+  "scripts": {
+    "dev:hub": "pnpm --filter @eve-games/hub dev",
+    "dev:titan": "pnpm --filter @eve-games/titan dev",
+    "build": "node scripts/build-all.mjs",
+    "test": "vitest run",
+    "serve:dist": "node scripts/serve-dist.mjs"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@eve-games/hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4185",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@eve-games/shared": "workspace:*"
+  }
+}

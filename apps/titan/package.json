@@ -1,0 +1,14 @@
+{
+  "name": "@eve-games/titan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4186",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@eve-games/shared": "workspace:*",
+    "matter-js": "^0.20.0"
+  }
+}
