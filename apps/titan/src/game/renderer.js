@@ -394,7 +394,8 @@ export class GameRenderer {
     const titanPulse = 0.5 + 0.5 * Math.sin(nowMs * 0.006)
 
     const factionId = getActiveFactionId()
-    const hole = engine.blackHole?.hidden ? null : engine.blackHole
+    const hideHole = Boolean(engine.blackHole?.hidden || engine.carrierAim || engine.isLanceAiming)
+    const hole = hideHole ? null : engine.blackHole
     if (hole && hole.life < hole.maxLife * 0.52) {
       for (const ship of hole.arrivals) {
         const pose = vortexPose(hole, ship.position, ship.angle, ship.id, true)
@@ -645,12 +646,13 @@ export class GameRenderer {
     }
   }
 
-  /** 场上存在 ≥2 艘泰坦时，绘制微妙的双星引力牵引弦（振荡潮汐期自动强化为青绿潮汐流光） */
+  /** 仅在引力传输力场振荡器潮汐期间，在 ≥2 艘泰坦之间绘制青绿潮汐牵引束 */
   _drawTitanGravityTether(ctx, engine, nowMs) {
+    const tidalBoost = engine.shakeGraceMs > 0 && Boolean(engine.blackHole)
+    if (!tidalBoost) return
     const titans = typeof engine.getTitansOnBoard === 'function' ? engine.getTitansOnBoard() : []
     if (titans.length < 2) return
-    const tidalBoost = engine.shakeGraceMs > 0 && Boolean(engine.blackHole)
-    const pulse = 0.5 + 0.5 * Math.sin(nowMs * (tidalBoost ? 0.015 : 0.005))
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.015)
 
     ctx.save()
     ctx.globalCompositeOperation = 'lighter'
@@ -659,19 +661,13 @@ export class GameRenderer {
         const a = titans[i].position
         const b = titans[j].position
         const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
-        if (tidalBoost) {
-          grad.addColorStop(0, 'rgba(52, 211, 153, 0.72)')
-          grad.addColorStop(0.5, 'rgba(167, 243, 208, 0.95)')
-          grad.addColorStop(1, 'rgba(52, 211, 153, 0.72)')
-        } else {
-          grad.addColorStop(0, 'rgba(250, 204, 21, 0.14)')
-          grad.addColorStop(0.5, 'rgba(253, 224, 71, 0.34)')
-          grad.addColorStop(1, 'rgba(250, 204, 21, 0.14)')
-        }
+        grad.addColorStop(0, 'rgba(52, 211, 153, 0.72)')
+        grad.addColorStop(0.5, 'rgba(167, 243, 208, 0.95)')
+        grad.addColorStop(1, 'rgba(52, 211, 153, 0.72)')
         ctx.strokeStyle = grad
-        ctx.lineWidth = tidalBoost ? 3.2 + pulse * 1.4 : 1.5 + pulse * 0.6
-        ctx.setLineDash(tidalBoost ? [12, 6] : [6, 8])
-        ctx.lineDashOffset = -(nowMs * (tidalBoost ? 0.08 : 0.025))
+        ctx.lineWidth = 3.2 + pulse * 1.4
+        ctx.setLineDash([12, 6])
+        ctx.lineDashOffset = -(nowMs * 0.08)
         ctx.beginPath()
         ctx.moveTo(a.x, a.y)
         ctx.lineTo(b.x, b.y)
@@ -1261,7 +1257,9 @@ export class GameRenderer {
       ctx.restore()
     }
 
-    if (!engine.blackHole?.hidden) drawBlackHole(ctx, engine.blackHole)
+    if (!(engine.blackHole?.hidden || engine.carrierAim || engine.isLanceAiming)) {
+      drawBlackHole(ctx, engine.blackHole)
+    }
 
     // 1.5 双泰坦融合超载大爆炸（3 阶段电影级超新星）
     if (engine.titanFusions && engine.titanFusions.length > 0) {
@@ -1303,20 +1301,21 @@ export class GameRenderer {
       ctx.textBaseline = 'middle'
       ctx.lineWidth = 3.5
       ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)'
-      ctx.strokeText(ft.text, ft.x, ft.y)
+      const safeX = Math.max(88, Math.min(W - 88, ft.x))
+      ctx.strokeText(ft.text, safeX, ft.y)
       ctx.fillStyle = ft.color
-      ctx.fillText(ft.text, ft.x, ft.y)
+      ctx.fillText(ft.text, safeX, ft.y)
       ctx.restore()
     }
 
-    // 4. 泰坦诞生 / 末日超载横幅
+    // 4. 泰坦诞生 / 末日超载横幅（置于警戒线下方安全带，避免遮挡右上角「警报豁免」提示）
     if (engine.bannerLifeMs > 0 && engine.bannerText) {
       const ratio = engine.bannerLifeMs / engine.bannerMaxMs
       const alpha = ratio > 0.85 ? (1 - ratio) / 0.15 : Math.min(1, ratio * 3.5)
       ctx.save()
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
       const boxH = 38
-      const by = GAME_CONFIG.DANGER_LINE_Y - boxH / 2
+      const by = GAME_CONFIG.DANGER_LINE_Y + 14
       const grad = ctx.createLinearGradient(20, by, W - 20, by)
       grad.addColorStop(0, 'rgba(120, 53, 15, 0.05)')
       grad.addColorStop(0.2, 'rgba(120, 53, 15, 0.92)')

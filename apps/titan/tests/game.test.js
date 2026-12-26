@@ -184,7 +184,7 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
 
     expect(engine.titanCount).toBe(1)
     expect(engine.lanceCharges).toBe(1)
-    expect(engine.shakeCharges).toBe(4) // 中等版初始 3 次 + 合出泰坦 +1 次
+    expect(engine.shakeCharges).toBe(6) // 默认简单版初始 5 次 + 合出泰坦 +1 次
     expect(onTitanForged).toHaveBeenCalledTimes(1)
     expect(engine.flashAlpha).toBeGreaterThan(0.5)
     expect(engine.particles.length).toBeGreaterThan(40)
@@ -247,7 +247,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     for (let i = 0; i < 40; i++) engine.step(35)
     expect(onLanceFire).toHaveBeenCalledTimes(1)
     expect(onLanceFire.mock.calls[0][0].hitCount).toBe(2)
-    expect(engine.score).toBe(scoreBefore + SHIPS[3].score + SHIPS[5].score)
+    // 所有主动技能用于保命清场，击毁不计入舰队估值
+    expect(engine.score).toBe(scoreBefore)
     expect(engine.shipBodies.has(titan.id)).toBe(true)
     expect(engine.shipBodies.has(outOfBeam.id)).toBe(true)
     expect(engine.shipBodies.has(inBeam1.id)).toBe(false)
@@ -649,12 +650,12 @@ describe('URL Base64 挑战参数与分级 QQ 群分享文案', () => {
   it('挑战参数编码与解码往返一致，并能抵御非法篡改参数', () => {
     const code = encodeChallenge({ t: 2, s: 520_000_000_000, m: 10 })
     const decoded = decodeChallenge(`?c=${code}`)
-    expect(decoded).toEqual({ t: 2, s: 520_000_000_000, m: 10, d: 'normal' })
+    expect(decoded).toEqual({ t: 2, s: 520_000_000_000, m: 10, d: 'easy' })
 
-    const easyCode = encodeChallenge({ t: 1, s: 150_000_000_000, m: 10, d: 'easy' })
-    const easyDecoded = decodeChallenge(`?c=${easyCode}`)
-    expect(easyDecoded).toEqual({ t: 1, s: 150_000_000_000, m: 10, d: 'easy' })
-    expect(buildChallengeBannerText(easyDecoded)).toContain('（简单版）')
+    const normalCode = encodeChallenge({ t: 1, s: 150_000_000_000, m: 10, d: 'normal' })
+    const normalDecoded = decodeChallenge(`?c=${normalCode}`)
+    expect(normalDecoded).toEqual({ t: 1, s: 150_000_000_000, m: 10, d: 'normal' })
+    expect(buildChallengeBannerText(normalDecoded)).toContain('（中等版）')
 
     expect(decodeChallenge('?c=not-valid-base64!!!')).toBeNull()
     expect(decodeChallenge('')).toBeNull()
@@ -672,7 +673,7 @@ describe('URL Base64 挑战参数与分级 QQ 群分享文案', () => {
     )
     expect(url).toMatch(/^https:\/\/games\.example\.com\/titan\/\?c=/)
     const parsed = decodeChallenge(new URL(url).search)
-    expect(parsed).toEqual({ t: 1, s: 245_000_000_000, m: 10, d: 'normal' })
+    expect(parsed).toEqual({ t: 1, s: 245_000_000_000, m: 10, d: 'easy' })
   })
 
   it('按 0 艘 / 1 艘 / 2 艘及以上泰坦准确生成三档 QQ 群分享文案', () => {
@@ -1304,17 +1305,18 @@ it('v2.0 简单版（10/30/80/160）与中等版（15/50/120 收紧）按各自�
   expect(legacy._pickDropTier()).toBe(4)
 })
 
-it('方案 A+B：双泰坦自带双星引力可自动靠拢融合；仅有两艘分散泰坦时也可触发引力振荡强力牵引汇合', () => {
-  // 1. 方案 B：左右贴墙的两艘泰坦在无障碍时凭双星引力自动向彼此滚动并触发超新星融合
+it('双泰坦平时和平共存不自动融合，开启引力传输力场振荡器后强力潮汐牵引融合', () => {
+  // 1. 平时无被动引力：左右贴墙的两艘泰坦保持共存，留足时间切换发射位或发动连射
   const passive = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy' })
   passive.spawnShipBody(10, 95, 560, { isFromMerge: true })
   passive.spawnShipBody(10, 325, 560, { isFromMerge: true })
-  for (let i = 0; i < 240 && passive.doomsdayCount === 0; i++) {
+  for (let i = 0; i < 240; i++) {
     passive.step(1000 / 60)
   }
-  expect(passive.doomsdayCount).toBe(1)
+  expect(passive.doomsdayCount).toBe(0)
+  expect(passive.getTitansOnBoard()).toHaveLength(2)
 
-  // 2. 方案 A：场上仅有两艘分散泰坦（无常规船）也可激活引力振荡器，潮汐强牵引快速融合
+  // 2. 开启引力传输力场振荡器：即使无常规船也可触发强力潮汐牵引快速融合
   const tidal = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy' })
   tidal.spawnShipBody(10, 95, 560, { isFromMerge: true })
   tidal.spawnShipBody(10, 325, 560, { isFromMerge: true })
@@ -1324,6 +1326,15 @@ it('方案 A+B：双泰坦自带双星引力可自动靠拢融合；仅有两艘
     tidal.step(1000 / 60)
   }
   expect(tidal.doomsdayCount).toBe(1)
+
+  // 3. 泰坦全部消失后，正在进行的方向性末日瞄准自动退出不卡死
+  const aimGame = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy' })
+  const t = aimGame.spawnShipBody(10, 210, 520, { isFromMerge: true })
+  aimGame.lanceCharges = 2
+  expect(aimGame.toggleLanceAiming(true, 'lance')).toBe(true)
+  aimGame.shipBodies.delete(t.id)
+  aimGame.step(50)
+  expect(aimGame.isLanceAiming).toBe(false)
 })
 
 it('作弊模式可手动设置泰坦波次、同步产能跃升、补满技能并标记 isCheatRun 随存档保留', () => {

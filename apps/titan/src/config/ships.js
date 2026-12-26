@@ -522,7 +522,7 @@ export const DIFFICULTY_MODES = [
   },
 ]
 
-export const DEFAULT_DIFFICULTY_ID = 'normal'
+export const DEFAULT_DIFFICULTY_ID = 'easy'
 export const DEFAULT_FACTION_ID = 'classic'
 export const TITAN_FLEET_LIMIT = 256
 export const TITAN_TIER = SHIPS.length - 1
@@ -840,7 +840,7 @@ export function getProductionStage(titanCount = 0, enabled = true, difficultyId 
 /**
  * 按当前难度权重随机抽取下一艘可投放舰船（支持 v2.0 泰坦产能跃升）
  * - 简单版初始：Lv.1 新手船 ~ Lv.4 驱逐舰（10/30/80/160 艘阶梯升级）
- * - 中等版初始：Lv.0 太空舱 ~ Lv.4 驱逐舰（15/50/120 艘收紧升级）
+ * - 中等版初始：Lv.0 太空舱 ~ Lv.4 驱逐舰（12/40/100 艘平衡升级）
  * @param {() => number} [rng=Math.random]
  * @param {string} [difficultyId=DEFAULT_DIFFICULTY_ID]
  * @param {{ titanCount?: number, enableProductionBoost?: boolean }} [options]

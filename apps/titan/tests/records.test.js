@@ -15,8 +15,8 @@ it('最近三局按结算倒序跨难度保存，历史最高独立保留', () =
     }
     expect(loadRecentRuns().map(run => run.score)).toEqual([400,300,200])
     expect(loadRecentRuns()[1].difficultyId).toBe('easy')
-    expect(loadBestRecord('normal')).toMatchObject({bestScore:900,bestTitans:2})
-    expect(loadBestRecord('easy').bestScore).toBe(300)
+    expect(loadBestRecord('normal')).toMatchObject({bestScore:800,bestTitans:2})
+    expect(loadBestRecord('easy').bestScore).toBe(900)
   } finally {
     vi.unstubAllGlobals()
   }

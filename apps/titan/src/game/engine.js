@@ -1211,8 +1211,6 @@ export class TitanDropEngine {
         World.remove(this.matterEngine.world, body)
         this.shipBodies.delete(body.id)
         lance.hitCount += 1
-        lance.scoreGain += ship.score
-        this.score += ship.score
 
         this._spawnFireworkBurst(body.position.x, body.position.y, 14, cfg.sparks)
         this.shockwaves.push({
@@ -1229,11 +1227,11 @@ export class TitanDropEngine {
           x: body.position.x,
           y: Math.max(88, body.position.y - ship.radius * 0.25),
           vy: -0.05,
-          text: `💥 +${formatIsk(ship.score, { compact: true, withUnit: false })}`,
+          text: '💥 已击毁',
           color: cfg.primary,
-          scale: 0.96,
+          scale: 0.94,
           life: 0,
-          maxLife: 900,
+          maxLife: 880,
         })
       } else {
         lance.damagedCount += 1
@@ -1257,7 +1255,7 @@ export class TitanDropEngine {
     }
 
     if (lance.hitCount > 0) {
-      this.bannerText = `${cfg.name} · 已清扫 ${lance.hitCount} 艘 (+${formatIsk(lance.scoreGain, { compact: true, withUnit: false })})`
+      this.bannerText = `${cfg.name} · 已清扫 ${lance.hitCount} 艘`
       this.bannerMaxMs = this.bannerLifeMs = 1400
     }
   }
@@ -1335,7 +1333,6 @@ export class TitanDropEngine {
         World.remove(this.matterEngine.world, body)
         this.shipBodies.delete(body.id)
         hitCount += 1
-        scoreGain += ship.score
 
         this._spawnFireworkBurst(body.position.x, body.position.y, isCapital ? 28 : 16, cfg.sparks)
         this.shockwaves.push({
@@ -1352,11 +1349,11 @@ export class TitanDropEngine {
           x: body.position.x,
           y: Math.max(88, body.position.y - ship.radius * 0.3),
           vy: -0.052,
-          text: `💥 +${formatIsk(ship.score, { compact: true, withUnit: false })}`,
+          text: '💥 已击毁',
           color: cfg.primary,
-          scale: isCapital ? 1.2 : 1.02,
+          scale: isCapital ? 1.12 : 0.96,
           life: 0,
-          maxLife: 1080,
+          maxLife: 980,
         })
       } else {
         damagedCount += 1
@@ -1392,10 +1389,9 @@ export class TitanDropEngine {
       }
     }
 
-    this.score += scoreGain
     lance.hitCount = hitCount
     lance.damagedCount = damagedCount
-    lance.scoreGain = scoreGain
+    lance.scoreGain = 0
 
     this.flashColor = cfg.primary
     this.flashAlpha = isBoson ? 0.46 : 0.52
@@ -1424,7 +1420,7 @@ export class TitanDropEngine {
     )
 
     if (hitCount > 0) {
-      this.bannerText = `${cfg.name} · 击毁 ${hitCount} 艘 (+${formatIsk(scoreGain, { compact: true, withUnit: false })})`
+      this.bannerText = `${cfg.name} · 击毁 ${hitCount} 艘`
     } else if (damagedCount > 0) {
       this.bannerText = `${cfg.name} · 重创 ${damagedCount} 艘目标！`
     } else {
@@ -1474,6 +1470,10 @@ export class TitanDropEngine {
     }
     tickSingleShot(this, dt)
     this._updateActiveLance(dt)
+    if (this.isLanceAiming && !this.findLanceOriginTitan()) {
+      this.isLanceAiming = false
+      this._emitStateChange()
+    }
 
     // 固定步长物理迭代，确保 60Hz / 120Hz / 144Hz 屏幕物理手感完全一致
     this._accumulatorMs += dt
@@ -2162,8 +2162,8 @@ export class TitanDropEngine {
   _updateEffects(dt) {
     // 进入武器瞄准时立即显示真实位置，避免点选到动画中的虚影。
     if (this.blackHole) {
-      // 瞄准时显示真实船位，传输计时和潮汐仍持续到自然结束。
-      if (this.carrierAim || this.isLanceAiming) this.blackHole.hidden = true
+      // 瞄准时临时隐藏黑洞以显示真实船位，取消瞄准后恢复黑洞动画；续盘黑洞保持隐藏不重播吸入。
+      this.blackHole.hidden = Boolean(this.blackHole.fromSave || this.carrierAim || this.isLanceAiming)
       this.blackHole.life += dt
       if (this.blackHole.life >= this.blackHole.maxLife) {
         this.blackHole = null
@@ -2260,10 +2260,11 @@ export class TitanDropEngine {
   }
 
   /**
-   * 方案 A+B：双泰坦相互引力（平时温和双星引力，开启引力传输振荡器时强力潮汐牵引）
-   * 解决两艘泰坦滚到左右两侧后贴墙卡死、难以碰撞融合的痛点
+   * 泰坦引力潮汐牵引：仅在激活「引力传输力场振荡器」期间对场上 ≥2 艘泰坦施加向心潮汐拉力，
+   * 平时不施加被动引力，确保双泰坦可从容并存以切换末日发射位或发动连射。
    */
   _applyTitanMutualGravity() {
+    if (!(this.shakeGraceMs > 0 && Boolean(this.blackHole))) return
     /** @type {Matter.Body[]} */
     const titans = []
     for (const body of this.shipBodies.values()) {
@@ -2273,13 +2274,12 @@ export class TitanDropEngine {
     }
     if (titans.length < 2) return
 
-    const tidalBoost = this.shakeGraceMs > 0 && Boolean(this.blackHole)
-    const accel = tidalBoost ? 0.0011 : 0.00024
-    const yScale = tidalBoost ? 0.4 : 0.35
+    const accel = 0.0011
+    const yScale = 0.4
 
     for (let i = 0; i < titans.length; i++) {
       const a = titans[i]
-      if (tidalBoost) settleSpin(a, false)
+      settleSpin(a, false)
       for (let j = i + 1; j < titans.length; j++) {
         const b = titans[j]
         const dx = b.position.x - a.position.x
@@ -2511,7 +2511,7 @@ export class TitanDropEngine {
     const remaining = state.transportRemainingMs
     if (this.carrierEnabled && Number.isFinite(remaining) && remaining > 0 && remaining <= TRANSPORT_MS) {
       // 船位已经完成重排，续盘只恢复剩余计时，不重播吸入或再次移动舰船。
-      this.blackHole = { hidden: true, life: TRANSPORT_MS - remaining, maxLife: TRANSPORT_MS,
+      this.blackHole = { hidden: true, fromSave: true, life: TRANSPORT_MS - remaining, maxLife: TRANSPORT_MS,
         arrivals: [], newDrops: new Set(), x: 0, y: 0, originId: null }
     }
 
@@ -2582,7 +2582,10 @@ export class TitanDropEngine {
           [action.x, action.y, action.origin?.x, action.origin?.y, action.elapsed].every(Number.isFinite) &&
           action.elapsed >= 0 && action.elapsed < weapons[action.kind].duration &&
           Number.isInteger(action.impacts) && action.impacts >= 0 && action.impacts <= 6) {
-        this.carrierAction = { ...action, damaged }
+        const remainingBurst = Number.isInteger(action.remainingBurst)
+          ? Math.max(0, Math.min(GAME_CONFIG.MAX_CARRIER_CHARGES - 1, action.remainingBurst))
+          : 0
+        this.carrierAction = { ...action, remainingBurst, damaged }
       }
       this.carrierCooldown = Math.min(5000, Math.max(0, Number(state.carrierCooldown) || 0))
     }
@@ -2649,8 +2652,8 @@ export class TitanDropEngine {
       this.difficultyId,
     )
     this.bannerText = stage
-      ? `🔧 作弊跳波 · 第 ${clamped} 艘泰坦（${stage.stageName} ${stage.label}）`
-      : `🔧 作弊跳波 · 已设为第 ${clamped} 艘泰坦`
+      ? `🔧 波次 ${clamped} · ${stage.stageName} Lv.${stage.minTier}～${stage.maxTier}`
+      : `🔧 波次已设为 ${clamped} 艘泰坦`
     this.bannerMaxMs = this.bannerLifeMs = 2400
     this._emitStateChange()
     return true

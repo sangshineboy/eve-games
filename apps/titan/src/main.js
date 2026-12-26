@@ -1,4 +1,4 @@
-import { cycleBombBurst, cycleSingleBurst, getStrikeSelection, maxSingleBurst, strikeCost, strikeTarget, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
+import { bestBombCenter, cycleBombBurst, cycleSingleBurst, getStrikeSelection, maxSingleBurst, strikeCost, strikeTarget, targets, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -350,6 +350,14 @@ function renderGlobalPlays(stats) {
 }
 
 /** 显示短暂 Toast 提示 */
+function hideToast() {
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  if (els.toast) els.toast.hidden = true
+}
+
 function showToast(message, durationMs = 2400) {
   if (!els.toast) return
   els.toast.textContent = message
@@ -810,7 +818,7 @@ function openKillmailModal(summary) {
   if (els.kmShareFallback) els.kmShareFallback.hidden = true
   if (els.btnShareRevive) {
     resetReviveShareFlow()
-    els.btnShareRevive.hidden = Boolean(summary.fleetFull || summary.reviveUsed)
+    els.btnShareRevive.hidden = Boolean(summary.fleetFull || summary.reviveUsed || summary.isCheatRun)
   }
   els.btnSavePoster.textContent = summary.fleetFull ? '🏆 保存满编纪念图' : '🖼️ 保存战损图'
   els.btnPlayAgain.textContent = summary.fleetFull
@@ -1027,8 +1035,14 @@ function bindCanvasPointerControls() {
         : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，无冷却，可连投），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
     btn.onclick = () => {
       sound.unlock()
-      if (engine.carrierAim?.kind === kind) engine.carrierAim = null
-      else aimCarrier(engine,kind,210,350)
+      if (engine.carrierAim?.kind === kind) {
+        engine.carrierAim = null
+      } else if (kind === 'bomb') {
+        const pt = bestBombCenter(engine)
+        aimCarrier(engine, kind, pt.x, pt.y)
+      } else {
+        aimCarrier(engine, kind, 210, 350)
+      }
     }
   }
   const confirm = /** @type {HTMLButtonElement} */ ($('confirm-fire'))
@@ -1081,8 +1095,11 @@ function bindCanvasPointerControls() {
       if (kind === 'strike') {
         const { bodies, totalCost } = getStrikeSelection(engine)
         selected = bodies.length > 0
+        const atLimit = totalCost >= engine.strikeCharges
         const label = selected
-          ? `无畏炸弹 · 已选 ${bodies.length} 艘（消耗 ${totalCost}/${engine.strikeCharges} 次，可继续多选）`
+          ? atLimit
+            ? `无畏炸弹 · 已选 ${bodies.length} 艘（已达上限 ${totalCost}/${engine.strikeCharges}，点击发射）`
+            : `无畏炸弹 · 已选 ${bodies.length} 艘（消耗 ${totalCost}/${engine.strikeCharges} 次，可继续多选）`
           : engine.strikeCharges >= 3
             ? '无畏炸弹 · 可连续点选多艘舰船（常规 1 次 / 满血小旗舰3/大航6/泰坦10次）'
             : '无畏炸弹 · 可连续点选多艘常规船（再点取消）'
@@ -1108,15 +1125,18 @@ function bindCanvasPointerControls() {
         confirm.textContent = burstNum > 1 ? `发射 ×${burstNum}` : '确认发射'
         confirm.disabled = !selected || activePointerId !== null
       } else if (kind === 'bomb') {
-        // 铁骑轰炸默认已落位中心投弹圈，无需强制移动即可直接确认发射，也支持拖动微调与连投
-        selected = true
+        // 铁骑轰炸默认自动吸附常规船密集区；若圈内无常规船则禁用确认避免白扣充能
+        const hitCount = engine.carrierAim ? targets(engine, engine.carrierAim).length : 0
+        selected = hitCount > 0
         const b = supportsBombBurst
           ? Math.max(1, Math.min(engine.carrierCharges, engine.carrierAim?.burstCount || 1))
           : 1
-        const label = '铁骑轰炸 · 可拖动调整或直接发射'
+        const label = selected
+          ? `铁骑轰炸 · 锁定 ${hitCount} 艘常规船，可拖动调整或直接发射`
+          : '铁骑轰炸 · 圈内无常规船，请拖动瞄准常规舰船'
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
         confirm.textContent = b > 1 ? `发射 ×${b}` : '确认发射'
-        confirm.disabled = activePointerId !== null
+        confirm.disabled = !selected || activePointerId !== null
       } else {
         const multiTitans = engine.isLanceAiming && engine.getTitansOnBoard().length >= 2
         const aimPrompt = multiTitans
@@ -1158,10 +1178,14 @@ function bindCanvasPointerControls() {
   const fire = () => {
     if (engine.isGameOver) return
     if (engine.isLanceAiming) {
-      if (engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)) persistCurrentRunNow()
+      if (engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)) {
+        hideToast()
+        persistCurrentRunNow()
+      }
     } else if (engine.carrierAim) {
       const kind = engine.carrierAim.kind
       if (fireCarrier(engine, activeFactionId)) {
+        hideToast()
         if (kind === 'single') sound.playDoomsdayCharge(0.12, 0.65)
         else sound.playDoomsdayCharge(0.5, 1.2)
         if (kind === 'bomb') scheduleAutosave(3100)
@@ -1584,7 +1608,17 @@ function bindUiEvents() {
     showToast(muted ? '🔇 音效已静音' : '🔊 音效已开启', 1500)
   })
 
+  let restartConfirmTimer = null
+  const resetRestartConfirm = () => {
+    if (restartConfirmTimer) {
+      clearTimeout(restartConfirmTimer)
+      restartConfirmTimer = null
+    }
+    els.btnRestart?.classList.remove('is-confirm-restart')
+  }
+
   const restartGame = () => {
+    resetRestartConfirm()
     sound.unlock()
     sound.playUiClick()
     if (autosaveTimer) {
@@ -1600,7 +1634,18 @@ function bindUiEvents() {
     showToast('新克隆体已就绪，祝你在吉他好运！', 1800)
   }
 
-  els.btnRestart.addEventListener('click', restartGame)
+  els.btnRestart.addEventListener('click', () => {
+    // 进行中的对局需 3 秒内二次点击确认重开，防止手机窄屏误触清档
+    if (!engine.isGameOver && engine.dropCount > 0 && !restartConfirmTimer) {
+      sound.unlock()
+      sound.playUiClick()
+      els.btnRestart.classList.add('is-confirm-restart')
+      showToast('⚠️ 再次点击右上角重开按钮，确认清空当前对局', 2800)
+      restartConfirmTimer = setTimeout(resetRestartConfirm, 3000)
+      return
+    }
+    restartGame()
+  })
   els.btnPlayAgain.addEventListener('click', restartGame)
   $('km-modal-close').addEventListener('click', () => {
     resetReviveShareFlow()
@@ -1756,7 +1801,7 @@ function bindUiEvents() {
       },
       gtfo: {
         title: '引力传输力场振荡器',
-        desc: '开启虫洞随机重排场上常规舰船（Lv.0～7）缓解拥堵，旗舰免疫传输；场上 ≥2 艘泰坦时，双泰坦自带双星引力，开启振荡器更会触发强力引力潮汐将分散的泰坦拉拢融合。震荡期间免触发警戒线报警；每合成 1 艘泰坦补充 +1 次（上限 10 次）。',
+        desc: '开启虫洞随机重排场上常规舰船（Lv.0～7）缓解拥堵，旗舰免疫传输；场上 ≥2 艘泰坦时，开启振荡器会触发强力引力潮汐将分散的泰坦拉拢融合。震荡期间免触发警戒线报警；每合成 1 艘泰坦补充 +1 次（上限 10 次）。',
       },
       'titan-menu': {
         title: '泰坦末日武器（需泰坦在场）',

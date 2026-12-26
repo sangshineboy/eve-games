@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TitanDropEngine } from '../src/game/engine.js'
-import { aimCarrier, cycleBombBurst, cycleSingleBurst, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
+import { aimCarrier, bestBombCenter, cycleBombBurst, cycleSingleBurst, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
 
 function setup() {
   const game = new TitanDropEngine({ versionId: '2.0' })
@@ -502,18 +502,48 @@ it('黑洞中进入瞄准再取消和续盘均不会提前释放振荡器，结�
   expect(game.triggerShake()).toBe(true)
   expect(aimCarrier(game, 'bomb', 210, 510)).toBe(true)
   game.step(50)
-  game.carrierAim = null
   expect(game.blackHole.hidden).toBe(true)
+  game.carrierAim = null
+  game.step(50)
+  // 取消瞄准后自动恢复黑洞视觉动画，且仍禁止提前重复发动
+  expect(game.blackHole.hidden).toBe(false)
   expect(game.triggerShake()).toBe(false)
   const onStateChange = vi.fn()
   const restored = new TitanDropEngine({ onStateChange })
   expect(restored.importSaveState(game.exportSaveState())).toBe(true)
+  expect(restored.blackHole.hidden).toBe(true)
   for (const current of [game, restored]) {
-    for (let i = 0; i < 64; i++) current.step(50)
+    for (let i = 0; i < 63; i++) current.step(50)
     expect(current.triggerShake()).toBe(false)
     current.step(50)
     expect(current.getSnapshot()).toMatchObject({ shakeActive: false, shakeReady: true })
   }
   expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ shakeActive: false, shakeReady: true }))
   expect(restored.triggerShake()).toBe(true)
+})
+
+it('铁骑轰炸自动吸附常规船密集区、空圈拒绝发射不扣充能，且续盘钳制 remainingBurst 上限', () => {
+  const game = setup()
+  game.carrierCharges = 3
+  const subA = game.spawnShipBody(3, 300, 520)
+  const subB = game.spawnShipBody(4, 320, 510)
+  subA.isStatic = subB.isStatic = true
+
+  // 自动吸附到常规船密集区
+  const center = bestBombCenter(game)
+  expect(Math.hypot(center.x - 300, center.y - 520)).toBeLessThan(30)
+
+  // 瞄准空旷区域（无常规船）拒绝发射且不扣充能
+  expect(aimCarrier(game, 'bomb', 60, 150)).toBe(true)
+  expect(fireCarrier(game)).toBe(false)
+  expect(game.carrierCharges).toBe(3)
+
+  // 篡改存档 remainingBurst=99 续盘后被安全钳制到上限 3
+  expect(aimCarrier(game, 'bomb', center.x, center.y)).toBe(true)
+  expect(fireCarrier(game)).toBe(true)
+  const saved = game.exportSaveState()
+  saved.carrierAction.remainingBurst = 99
+  const restored = new TitanDropEngine()
+  expect(restored.importSaveState(saved)).toBe(true)
+  expect(restored.carrierAction.remainingBurst).toBe(3)
 })

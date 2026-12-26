@@ -1971,6 +1971,22 @@ html[data-theme='light'] .cheat-chip {
   border-color: rgba(15, 23, 42, 0.16);
 }
 
+.hud-btn.is-confirm-restart {
+  border-color: rgba(248, 113, 113, 0.9);
+  background: rgba(127, 29, 29, 0.88);
+  color: #fecaca;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.45);
+}
+
+.cheat-input::-webkit-outer-spin-button,
+.cheat-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.cheat-input {
+  -moz-appearance: textfield;
+}
+
 /* Toast 提示 */
 .toast {
   position: fixed;
@@ -2149,12 +2165,13 @@ html[data-theme='light'] .cheat-chip {
   }
 
   .top-nav__actions {
-    gap: 3px;
+    gap: 4px;
   }
 
   .hud-btn {
-    height: 28px;
-    padding: 0 6px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0 8px;
     font-size: 11px;
   }
 

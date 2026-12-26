@@ -7,7 +7,7 @@ export const BOMB_DAMAGE = 150
 export const weapons = {
   single: { name:'单体末日', color:'#ff819e', hint:'请瞄准旗舰及以上的舰船' },
   strike: { name:'无畏炸弹', color:'#67e8f9', hint:'请点选目标召唤无畏进场秒杀（常规船1次 / 满血小旗舰3/大航6/泰坦10次）' },
-  bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'秒杀巡洋及以下，重创战巡/战列' },
+  bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'轰炸区内没有可击毁的常规舰船（旗舰免疫）' },
 }
 
 /** 定点击毁单次消耗：常规船 1 次；无畏炸弹秒杀旗舰按满血 3/6/10 次 × 当前血量百分比向上取整（最低 1 次） */
@@ -45,6 +45,33 @@ export function strikeTarget(game, point) {
     }
     const { x, y } = body.position
     if (Math.hypot(point.x - x, point.y - y) <= body.circleRadius) return body
+  }
+}
+
+/** 自动寻找场上常规舰船最密集的铁骑轰炸落点（避免默认圈悬空打空气） */
+export function bestBombCenter(game) {
+  const subcaps = [...game.shipBodies.values()].filter((b) => (b.plugin.shipTier ?? 0) < CAPITAL_MIN_TIER)
+  if (!subcaps.length) {
+    return { x: GAME_CONFIG.WORLD_WIDTH / 2, y: GAME_CONFIG.WORLD_HEIGHT - 100 }
+  }
+  const r = weapons.bomb.radius
+  let best = subcaps[0].position
+  let bestCount = -1
+  for (const cand of subcaps) {
+    let cnt = 0
+    for (const other of subcaps) {
+      if (Math.hypot(other.position.x - cand.position.x, other.position.y - cand.position.y) <= r) {
+        cnt += 1
+      }
+    }
+    if (cnt > bestCount || (cnt === bestCount && cand.position.y > best.y)) {
+      bestCount = cnt
+      best = cand.position
+    }
+  }
+  return {
+    x: Math.max(0, Math.min(GAME_CONFIG.WORLD_WIDTH, best.x)),
+    y: Math.max(0, Math.min(GAME_CONFIG.WORLD_HEIGHT, best.y)),
   }
 }
 
@@ -175,7 +202,7 @@ export function fireCarrier(game, factionId = 'classic') {
     for (let i = 0; i < shots; i++) {
       game.singleShots.push({
         style: factionId,
-        age: -i * SINGLE_BURST_INTERVAL_MS,
+        age: i === 0 ? 0 : -i * SINGLE_BURST_INTERVAL_MS,
         radius: body.circleRadius,
         originId: source.id,
         targetId: body.id,
@@ -273,6 +300,7 @@ export function fireCarrier(game, factionId = 'classic') {
     game._emitStateChange()
     return true
   }
+  if (targets(game, aim).length === 0) return false
   const launchOrigin = carrierOrigin(game)?.position || {
     x: GAME_CONFIG.WORLD_WIDTH / 2,
     y: GAME_CONFIG.WORLD_HEIGHT + 28,
@@ -286,6 +314,7 @@ export function fireCarrier(game, factionId = 'classic') {
     elapsed: 0,
     launches: 0,
     impacts: 0,
+    killedCount: 0,
     remainingBurst: shots - 1,
   }
   game.carrierAim = null
@@ -340,16 +369,25 @@ export function tickCarrier(game,dt) {
         if (body.plugin.hp > 0) continue
         Matter.World.remove(game.matterEngine.world,body)
         game.shipBodies.delete(body.id)
+        a.killedCount = (a.killedCount || 0) + 1
       }
     }
   }
   if (a.elapsed >= weapons[a.kind].duration) {
+    if (a.killedCount > 0) {
+      game.bannerText = `铁骑轰炸 · 击毁 ${a.killedCount} 艘`
+      game.bannerMaxMs = game.bannerLifeMs = 1500
+    } else if (a.damaged?.size > 0) {
+      game.bannerText = `铁骑轰炸 · 重创 ${a.damaged.size} 艘`
+      game.bannerMaxMs = game.bannerLifeMs = 1400
+    }
     if ((a.remainingBurst || 0) > 0) {
       const nextOrigin = carrierOrigin(game)?.position || a.origin
       a.origin = { ...nextOrigin }
       a.elapsed = 0
       a.launches = 0
       a.impacts = 0
+      a.killedCount = 0
       a.damaged = new Set()
       a.remainingBurst -= 1
       game._emitStateChange()
