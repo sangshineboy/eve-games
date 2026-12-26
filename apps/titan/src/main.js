@@ -563,7 +563,7 @@ function syncHud(snapshot) {
   els.hudScore.textContent = formatIsk(snapshot.score)
   els.hudBest.textContent = `历史最佳 ${formatIsk(bestRecord.bestScore)}`
   els.hudTitans.textContent =
-    activeVersionId === '2.1'
+    activeVersionId === '2.0'
       ? `${snapshot.titanCount} / ${TITAN_FLEET_LIMIT}`
       : `${snapshot.titanCount} 艘`
   els.hudShipCount.textContent = `总舰船 ${snapshot.shipCount} 艘`
@@ -575,7 +575,8 @@ function syncHud(snapshot) {
   }
   els.nextShipName.textContent = nextShip.hullShort
 
-  // 渐进式 TiDi 状态徽章（90% -> 10%，颜色与扇区随百分比实时变化）
+  // 渐进式 TiDi 状态条（位于画布上方外侧，观众一眼可见且绝不遮挡舰船）
+  els.hudShipCount.hidden = false
   els.tidiBadge.hidden = !snapshot.tidiActive
   if (snapshot.tidiActive) {
     const pct = snapshot.tidiPercent ?? 90
@@ -589,7 +590,7 @@ function syncHud(snapshot) {
       els.tidiTitle.textContent = `TiDi ${pct}%`
     }
     const speedPct = Math.round((snapshot.targetTimeScale ?? snapshot.timeScale ?? 1) * 100)
-    els.tidiReason.textContent =
+    const detailReason =
       snapshot.dangerStatus === 'breach'
         ? `越线临界 · 流速 ${speedPct}%`
         : snapshot.tidiReason === '船体濒临警戒线'
@@ -597,6 +598,8 @@ function syncHud(snapshot) {
           : pct <= 10
             ? `子弹时间 ${speedPct}%`
             : `物理流速 ${speedPct}%`
+    if (els.tidiReason) els.tidiReason.textContent = detailReason
+    els.tidiBadge.title = `TiDi ${pct}%（总舰船 ${snapshot.shipCount} 艘 · ${detailReason}）`
   }
 
   // 容器低结构呼吸边框
@@ -1346,7 +1349,7 @@ function showRecords() {
     const sub = document.createElement('span')
     heading.textContent = mode + ' · ' + formatIsk(run.score) + ' · 泰坦 ×' + run.titanCount
     sub.textContent =
-      date + ' · ' + (run.versionId === '2.0' ? '内部测试' : 'v' + run.versionId) + ' · ' + faction + ' · Lv.' + run.maxTier + ' · ' + Math.round(run.durationMs/1000) + ' 秒'
+      date + ' · v' + (run.versionId === '2.1' ? '2.0' : run.versionId) + ' · ' + faction + ' · Lv.' + run.maxTier + ' · ' + Math.round(run.durationMs/1000) + ' 秒'
     info.append(heading, sub)
 
     const posterBtn = document.createElement('button')
@@ -2161,6 +2164,20 @@ function frameLoop(nowMs) {
   const deltaMs = nowMs - lastFrameMs
   lastFrameMs = nowMs
   if (!recordsDialog.open) engine.step(deltaMs)
+  if (!els.tidiBadge.hidden) {
+    const aimGhost = !engine.isGameOver && engine.aimX < 175
+    let bodyGhost = false
+    if (!aimGhost) {
+      for (const b of engine.shipBodies.values()) {
+        const r = b.circleRadius || 20
+        if (b.position.x - r < 155 && b.position.y - r < 86) {
+          bodyGhost = true
+          break
+        }
+      }
+    }
+    els.tidiBadge.classList.toggle('is-ghost', aimGhost || bodyGhost)
+  }
   refreshWeaponAim()
   updateCarrierPanel()
   renderer.render(engine, nowMs)

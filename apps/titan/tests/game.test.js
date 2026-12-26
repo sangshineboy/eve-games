@@ -354,8 +354,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
   })
 
   it('版本注册表与 v1.0 初代怀旧版模式：关闭主动末日与引力振荡，结算摘要携带版本号', () => {
-    expect(CURRENT_VERSION_ID).toBe('2.1')
-    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.1', '1.0'])
+    expect(CURRENT_VERSION_ID).toBe('2.0')
+    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.0', '1.0'])
     expect(getGameVersion('1.0').isLegacy).toBe(true)
 
     const v1Engine = new TitanDropEngine({
@@ -1021,9 +1021,9 @@ it('静置的相邻舰船停转，重新投放和振荡器可恢复旋转', () =
   expect(ships.every(b => Number.isFinite(b.inertia) && b.angularVelocity !== 0)).toBe(true)
 })
 
-it('v2.1 同帧多组合成到第 256 艘时只结算一次', () => {
+it('v2.0 同帧多组合成到第 256 艘时只结算一次', () => {
   const onGameOver = vi.fn()
-  const engine = new TitanDropEngine({ versionId: '2.1', onGameOver })
+  const engine = new TitanDropEngine({ versionId: '2.0', onGameOver })
   engine.titanCount = 254
   const pair = () => [100, 260].map(x => engine.spawnShipBody(9, x, 500))
   engine._pendingMergePairs = [pair()]
@@ -1041,12 +1041,12 @@ it('v2.1 同帧多组合成到第 256 艘时只结算一次', () => {
 
 it('256 艘满编泰坦舰队存档恢复与 QQ 群满编分享/挑战文案生效，v1.0 怀旧版不设上限', () => {
   const onGameOver = vi.fn()
-  const v21 = new TitanDropEngine({ versionId: '2.1', onGameOver })
+  const v21 = new TitanDropEngine({ versionId: '2.0', onGameOver })
   v21.dropCurrentShip(200)
   const saved = v21.exportSaveState()
   saved.titanCount = 260
 
-  const restored = new TitanDropEngine({ versionId: '2.1', onGameOver })
+  const restored = new TitanDropEngine({ versionId: '2.0', onGameOver })
   expect(restored.importSaveState(saved)).toBe(true)
   expect(restored.titanCount).toBe(256)
   expect(restored.fleetFull).toBe(true)
@@ -1072,7 +1072,7 @@ it('256 艘满编泰坦舰队存档恢复与 QQ 群满编分享/挑战文案生�
 })
 
 it('引力传输黑洞动画仅吸入常规舰船（Lv.0～7），旗舰及以上完全不进入黑洞', () => {
-  const engine = new TitanDropEngine({ versionId: '2.1', rng: () => 0.42 })
+  const engine = new TitanDropEngine({ versionId: '2.0', rng: () => 0.42 })
   const subcap = engine.spawnShipBody(5, 120, 480)
   const cap = engine.spawnShipBody(8, 220, 500)
   const supercap = engine.spawnShipBody(9, 300, 500)
@@ -1103,7 +1103,7 @@ it('SoundEngine.playFighterMissile 正常合成铁骑导弹齐射音效', () => 
 })
 
 it('双泰坦融合爆炸按三阶段推进：记录双舰坐标、610ms 触发超新星爆裂、2100ms 自动消散', () => {
-  const engine = new TitanDropEngine({ versionId: '2.1', rng: () => 0.5 })
+  const engine = new TitanDropEngine({ versionId: '2.0', rng: () => 0.5 })
   const a = engine.spawnShipBody(10, 150, 480)
   const b = engine.spawnShipBody(10, 270, 480)
   engine._pendingMergePairs.push([a, b])
@@ -1126,7 +1126,7 @@ it('双泰坦融合爆炸按三阶段推进：记录双舰坐标、610ms 触发�
 })
 
 it('战败后分享复活每局仅限 1 次，清理顶部常规船并持久化复活已用标记，满编胜利不可复活', () => {
-  const engine = new TitanDropEngine({ versionId: '2.1', rng: () => 0.5 })
+  const engine = new TitanDropEngine({ versionId: '2.0', rng: () => 0.5 })
   const topSubcap = engine.spawnShipBody(3, 210, GAME_CONFIG.DANGER_LINE_Y + 10, { isFromMerge: true })
   const bottomSubcap = engine.spawnShipBody(3, 210, 540, { isFromMerge: true })
   const topCapital = engine.spawnShipBody(8, 120, GAME_CONFIG.DANGER_LINE_Y + 60, { isFromMerge: true })
@@ -1147,7 +1147,7 @@ it('战败后分享复活每局仅限 1 次，清理顶部常规船并持久化�
   expect(engine.shipBodies.has(topCapital.id)).toBe(true)
 
   // 存档恢复保留 reviveUsed=true，无法靠刷新白嫖第二次复活
-  const restored = new TitanDropEngine({ versionId: '2.1' })
+  const restored = new TitanDropEngine({ versionId: '2.0' })
   expect(restored.importSaveState(engine.exportSaveState())).toBe(true)
   expect(restored.reviveUsed).toBe(true)
   restored.triggerGameOver()
@@ -1155,7 +1155,7 @@ it('战败后分享复活每局仅限 1 次，清理顶部常规船并持久化�
   expect(restored.isGameOver).toBe(true)
 
   // 256 艘满编胜利不可复活
-  const winner = new TitanDropEngine({ versionId: '2.1' })
+  const winner = new TitanDropEngine({ versionId: '2.0' })
   winner.titanCount = 256
   winner.triggerGameOver()
   expect(winner.fleetFull).toBe(true)

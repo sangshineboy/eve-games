@@ -1,5 +1,5 @@
 // 无头模拟：用真实引擎跑多局，统计不同玩家策略下的泰坦数
-// 在 apps/titan 运行 node simulate.mjs n=30 cfg=normal:greedy:1.0,normal:greedy:2.1
+// 在 apps/titan 运行 node simulate.mjs n=30 cfg=normal:greedy:1.0,normal:greedy:2.0
 import { GAME_VERSIONS } from './src/config/versions.js'
 import { TitanDropEngine } from './src/game/engine.js'
 import { GAME_CONFIG, getShipConfig } from './src/config/ships.js'
@@ -45,7 +45,7 @@ function greedyX(eng) {
   return best
 }
 
-function play({ diff, version = '2.1', strategy, seed, maxMinutes = 25, useTools = true }) {
+function play({ diff, version = '2.0', strategy, seed, maxMinutes = 25, useTools = true }) {
   const rng = mulberry32(seed)
   const eng = new TitanDropEngine({ rng: mulberry32(seed * 7 + 1), difficultyId: diff, versionId: version })
   const dt = 1000 / 60
@@ -115,7 +115,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=')))
 const N = Number(args.n || 12)
 const configs = (args.cfg || 'normal:greedy:1.0,normal:greedy:2.1').split(',')
 for (const c of configs) {
-  const [diff, strategy, version = '2.1', tools = '1'] = c.split(':')
+  const [diff, strategy, version = '2.0', tools = '1'] = c.split(':')
   if (!GAME_VERSIONS.some(v => v.id === version)) throw new Error('不支持的游戏版本 ' + version)
   const res = []
   const t0 = Date.now()

@@ -196,7 +196,7 @@ export function generateKillmailPoster(options) {
   }
 
   // 缩略图右上角角标（展示当前游玩版本号）
-  const versionBadge = summary.versionTag || 'v2.1'
+  const versionBadge = summary.versionTag || 'v2.0'
   ctx.fillStyle = 'rgba(3, 9, 22, 0.86)'
   ctx.beginPath()
   ctx.roundRect(frameX + frameW - 154, frameY + 12, 142, 30, 6)

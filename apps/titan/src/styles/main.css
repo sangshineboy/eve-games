@@ -569,7 +569,7 @@ body {
   cursor: crosshair;
 }
 
-/* EVE 经典左上角渐进式 TiDi 状态徽章（90% 青绿 -> 50% 琥珀 -> 10% 橙红极慢） */
+/* EVE 经典左上角渐进式 TiDi 状态徽章（90% 青绿 -> 50% 琥珀 -> 10% 橙红极慢；舰船靠近自动透明化） */
 .tidi-badge {
   --tidi-color: #34d399;
   --tidi-deg: 324deg;
@@ -586,7 +586,16 @@ body {
   border: 1px solid color-mix(in srgb, var(--tidi-color) 78%, transparent);
   box-shadow: 0 0 16px color-mix(in srgb, var(--tidi-color) 34%, transparent);
   pointer-events: none;
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  opacity: 1;
+  transition: opacity 0.18s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.tidi-badge[hidden] {
+  display: none;
+}
+
+.tidi-badge.is-ghost {
+  opacity: 0.16;
 }
 
 .tidi-badge.is-extreme {

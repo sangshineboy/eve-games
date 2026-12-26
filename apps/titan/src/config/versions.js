@@ -6,12 +6,12 @@
  * - 历史版本通过 `features` 开关保留真实可游玩的怀旧规则，方便玩家随时切回喜爱的经典版本。
  */
 
-export const CURRENT_VERSION_ID = '2.1'
+export const CURRENT_VERSION_ID = '2.0'
 
 export const GAME_VERSIONS = [
   {
-    id: '2.1', tag: 'v2.1', shortTag: 'v2.1',
-    title: 'v2.1 · 超级航母武器版', badgeLabel: '当前最新',
+    id: '2.0', tag: 'v2.0', shortTag: 'v2.0',
+    title: 'v2.0 · 旗舰武器版', badgeLabel: '当前最新',
     releaseDate: '2026-12-26', isCurrent: true, isLegacy: false,
     summary: '合成大航派出重型铁骑，合成泰坦解锁四种末日武器。每艘舰船都有独立血量。',
     highlights: [
@@ -40,8 +40,8 @@ export const GAME_VERSIONS = [
     highlights: [
       '纯粹合成规则：关闭引力传输力场振荡器、单体/长枪/玻色/收割者末日与舰船血量，原汁原味经典物理堆叠手感。',
       '保留核心特色：11 级官方 EVE 舰船（Lv.0 太空舱 ～ Lv.10 泰坦）、五大阵营皮肤、双泰坦相撞终极爆炸与经典低结构警报。',
-      '同步渐进式 TiDi：与 v2.1 保持一致（20～50 艘平滑降至 10% 子弹时间，越线临界同样触发子弹时间）。',
-      '独立存盘隔离：怀旧版与 v2.1 局中存档互不覆盖，可随时切换回来继续。',
+      '同步渐进式 TiDi：与 v2.0 保持一致（20～50 艘平滑降至 10% 子弹时间，越线临界同样触发子弹时间）。',
+      '独立存盘隔离：怀旧版与 v2.0 局中存档互不覆盖，可随时切换回来继续。',
     ],
     features: {
       enableGtfo: false,

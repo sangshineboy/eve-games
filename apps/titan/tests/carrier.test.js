@@ -3,7 +3,7 @@ import { TitanDropEngine } from '../src/game/engine.js'
 import { aimCarrier, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
 
 function setup() {
-  const game = new TitanDropEngine({ versionId: '2.1' })
+  const game = new TitanDropEngine({ versionId: '2.0' })
   game.dropCount = 1
   game.spawnShipBody(9, 210, 530)
   game.carrierCharges = 2
@@ -11,7 +11,7 @@ function setup() {
 }
 
 describe('超级航母武器', () => {
-  it.each(['1.0', '2.1'])('v%s 的大航合成奖励和充能上限', versionId => {
+  it.each(['1.0', '2.0'])('v%s 的大航合成奖励和充能上限', versionId => {
     const game = new TitanDropEngine({ versionId })
     for (let i = 0; i < 5; i++) {
       const a = game.spawnShipBody(8, 100, 420)
@@ -19,14 +19,14 @@ describe('超级航母武器', () => {
       game._pendingMergePairs.push([a,b])
       game._processPendingMerges()
     }
-    expect(game.carrierCharges).toBe(versionId === '2.1' ? 4 : 0)
-    expect(aimCarrier(game,'bomb',210,420)).toBe(versionId === '2.1')
+    expect(game.carrierCharges).toBe(versionId === '2.0' ? 4 : 0)
+    expect(aimCarrier(game,'bomb',210,420)).toBe(versionId === '2.0')
   })
 
   it('投弹分区清场：秒杀巡洋及以下、战巡/战列打残、旗舰免疫，并按 6 枚导弹节奏触发发射回调且续盘保留进度', () => {
     const launched = []
     const game = new TitanDropEngine({
-      versionId: '2.1',
+      versionId: '2.0',
       onFighterMissile: (idx) => launched.push(idx),
     })
     game.dropCount = 1
@@ -43,7 +43,7 @@ describe('超级航母武器', () => {
     expect(fireCarrier(game)).toBe(true)
     tickCarrier(game,900)
     const resumed = new TitanDropEngine({
-      versionId: '2.1',
+      versionId: '2.0',
       onFighterMissile: (idx) => launched.push(idx),
     })
     resumed.dropCount = 1
@@ -64,7 +64,7 @@ describe('超级航母武器', () => {
   })
 
   it('无大航和泰坦在场时只要有剩余次数仍可召唤铁骑轰炸', () => {
-    const game = new TitanDropEngine({ versionId: '2.1' })
+    const game = new TitanDropEngine({ versionId: '2.0' })
     game.dropCount = 1
     game.carrierCharges = 1
     game.spawnShipBody(5, 210, 220)
@@ -78,7 +78,7 @@ describe('超级航母武器', () => {
 
 })
 
-it.each(['1.0','2.1'])('v%s 小旗舰合成、续盘与定点击毁边界', versionId => {
+it.each(['1.0','2.0'])('v%s 小旗舰合成、续盘与定点击毁边界', versionId => {
   const game = new TitanDropEngine({versionId})
   game.dropCount = 2
   const pair = [100,200].map(x=>game.spawnShipBody(7,x,420))
@@ -114,7 +114,7 @@ it.each([
   [10, 20, '泰坦'],
 ])('无畏炸弹：消耗 %i 个定点击毁秒杀 Lv.%i %s，次数不足时拒绝且不扣次数', (tier, cost) => {
   const onKill = vi.fn()
-  const game = new TitanDropEngine({ versionId: '2.1', onWeaponKill: onKill })
+  const game = new TitanDropEngine({ versionId: '2.0', onWeaponKill: onKill })
   game.dropCount = 2
   const target = game.spawnShipBody(tier, 210, 420)
 
@@ -136,7 +136,7 @@ it.each([
 })
 
 it('无畏炸弹消耗按旗舰剩余血量百分比动态递减（向上取整，最低 1 次）', () => {
-  const game = new TitanDropEngine({ versionId: '2.1' })
+  const game = new TitanDropEngine({ versionId: '2.0' })
   game.dropCount = 2
 
   const cap = game.spawnShipBody(8, 120, 420) // 600 HP -> 50% (300) => ceil(5 * 0.5) = 3
@@ -170,7 +170,7 @@ it('无畏炸弹消耗按旗舰剩余血量百分比动态递减（向上取整�
 })
 
 it('定点击毁支持连续多选（可取消勾选、校验累计次数、确认后一次性全部击毁）', () => {
-  const game = new TitanDropEngine({ versionId: '2.1' })
+  const game = new TitanDropEngine({ versionId: '2.0' })
   game.dropCount = 2
   const s1 = game.spawnShipBody(3, 100, 420)
   const s2 = game.spawnShipBody(5, 200, 420)
@@ -204,7 +204,7 @@ it('定点击毁支持连续多选（可取消勾选、校验累计次数、确�
 })
 
 it.each([[8,1,600],[9,2,450],[10,4,350]])('单体末日击毁 Lv.%i 需要 %i 发，续盘保留伤害', (tier,hits,damage) => {
-  let game = new TitanDropEngine({versionId:'2.1'})
+  let game = new TitanDropEngine({versionId:'2.0'})
   game.dropCount = 5
   game.lanceCharges = hits
   if (tier !== 10) game.spawnShipBody(10,100,510)

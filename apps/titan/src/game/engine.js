@@ -1381,12 +1381,12 @@ export class TitanDropEngine {
 
         if (newTier === CAPITAL_MIN_TIER && this.carrierEnabled) {
           this.strikeCharges++
-          this.bannerText = `小旗舰就绪 · 定点击毁 ×${this.strikeCharges}`
+          this.bannerText = '小旗舰就绪 · 定点击毁 +1'
           this.bannerMaxMs = this.bannerLifeMs = 2000
         }
         if (newTier === 9 && this.carrierEnabled) {
           this.carrierCharges = Math.min(4, this.carrierCharges + 1)
-          this.bannerText = `大航就绪 · 铁骑轰炸 ×${this.carrierCharges}`
+          this.bannerText = '大航就绪 · 铁骑轰炸 +1'
           this.bannerMaxMs = this.bannerLifeMs = 2200
         }
         if (isTitan) {
@@ -1552,7 +1552,7 @@ export class TitanDropEngine {
     this.flashAlpha = 0.84
     this.shakeIntensity = 13
     this.bannerText = verCfg.features.enableTitanWeapons
-      ? `👑 第 ${this.titanCount} 艘泰坦 · 末日 ×${this.lanceCharges} · 振荡 ×${this.shakeCharges}`
+      ? `👑 第 ${this.titanCount} 艘泰坦 · 末日 +1 · 振荡 +1`
       : `👑 泰坦装配完成！已合出第 ${this.titanCount} 艘泰坦`
     this.bannerMaxMs = 2800
     this.bannerLifeMs = 2800
@@ -1707,7 +1707,7 @@ export class TitanDropEngine {
   }
 
   get fleetFull() {
-    return this.versionId === '2.1' && this.titanCount >= TITAN_FLEET_LIMIT
+    return this.versionId === '2.0' && this.titanCount >= TITAN_FLEET_LIMIT
   }
 
   /** 战败后通过分享链接触发本局唯一一次复活（清理顶部拥堵常规船并给予 3.5s 警报豁免） */
