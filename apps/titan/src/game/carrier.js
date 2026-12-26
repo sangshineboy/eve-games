@@ -6,7 +6,7 @@ export const BOMB_DAMAGE = 150
 
 export const weapons = {
   single: { name:'单体末日', color:'#ff819e', hint:'请瞄准旗舰及以上的舰船' },
-  strike: { name:'定点击毁', color:'#67e8f9', hint:'请瞄准战列及以下的舰船（满血小旗舰3/大航6/泰坦10次可点诱导叫无畏进场秒杀）' },
+  strike: { name:'无畏炸弹', color:'#67e8f9', hint:'请点选目标召唤无畏进场秒杀（常规船1次 / 满血小旗舰3/大航6/泰坦10次）' },
   bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'秒杀巡洋及以下，重创战巡/战列' },
 }
 

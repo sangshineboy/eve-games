@@ -26,6 +26,7 @@ import {
   getDifficultyMode,
   getFactionLanceConfig,
   getFactionReaperConfig,
+  getProductionRadiusScale,
   getProductionStage,
   getShipConfig,
   pickRandomDropTier,
@@ -213,6 +214,7 @@ export class TitanDropEngine {
     // 胜负状态
     this.isGameOver = false
     this.reviveUsed = false
+    this.isCheatRun = false
 
     // 视觉特效池
     /** @type {Array<{ x: number, y: number, vx: number, vy: number, size: number, color: string, alpha: number, life: number, maxLife: number, gravity?: number }>} */
@@ -282,13 +284,14 @@ export class TitanDropEngine {
    */
   spawnShipBody(tier, x, y, options = {}) {
     const ship = getShipConfig(tier)
+    const radius = this.getEffectiveRadius(tier)
     const clampedX = this.clampXForTier(x, tier)
     const clampedY = Math.max(
-      ship.radius + 4,
-      Math.min(GAME_CONFIG.WORLD_HEIGHT - ship.radius - 2, y)
+      radius + 4,
+      Math.min(GAME_CONFIG.WORLD_HEIGHT - radius - 2, y)
     )
 
-    const body = Bodies.circle(clampedX, clampedY, ship.radius, {
+    const body = Bodies.circle(clampedX, clampedY, radius, {
       restitution: 0.05,
       friction: 0.36,
       frictionStatic: 0.55,
@@ -324,6 +327,37 @@ export class TitanDropEngine {
     return Boolean(getGameVersion(this.versionId).features.enableTitanWeapons)
   }
 
+  /** 当前产能阶段对应的舰船尺寸缩放倍率（后期起投等级升高时自动缩小图标腾出星域空间） */
+  getShipRadiusScale() {
+    return getProductionRadiusScale(this.titanCount, this._isProductionBoostEnabled())
+  }
+
+  /** 获取当前阶段某等级舰船的实际物理与渲染半径 */
+  getEffectiveRadius(tier) {
+    const ship = getShipConfig(tier)
+    return Math.max(12, Math.round(ship.radius * this.getShipRadiusScale()))
+  }
+
+  /** 产能跃升或跳波后，将场上已有舰船碰撞体与圆半径同步缩放到当前视角比例 */
+  _syncBoardShipRadii() {
+    const W = GAME_CONFIG.WORLD_WIDTH
+    const H = GAME_CONFIG.WORLD_HEIGHT
+    for (const body of this.shipBodies.values()) {
+      const tier = body.plugin.shipTier || 0
+      const targetR = this.getEffectiveRadius(tier)
+      const currentR = body.circleRadius || getShipConfig(tier).radius
+      if (Math.abs(targetR - currentR) < 0.5 || currentR <= 0) continue
+      const ratio = targetR / currentR
+      Body.scale(body, ratio, ratio)
+      body.circleRadius = targetR
+      const nx = Math.max(targetR + 4, Math.min(W - targetR - 4, body.position.x))
+      const ny = Math.max(targetR + 4, Math.min(H - targetR - 2, body.position.y))
+      if (nx !== body.position.x || ny !== body.position.y) {
+        Body.setPosition(body, { x: nx, y: ny })
+      }
+    }
+  }
+
   /** 按当前难度与本局泰坦数抽取下一艘投放舰船等级 */
   _pickDropTier() {
     return pickRandomDropTier(this.rng, this.difficultyId, {
@@ -334,8 +368,8 @@ export class TitanDropEngine {
 
   /** 将 X 坐标安全限制在物理容器两侧护盾边界内 */
   clampXForTier(x, tier = this.currentTier) {
-    const ship = getShipConfig(tier)
-    const margin = ship.radius + 4
+    const radius = this.getEffectiveRadius(tier)
+    const margin = radius + 4
     return Math.max(margin, Math.min(GAME_CONFIG.WORLD_WIDTH - margin, x))
   }
 
@@ -367,7 +401,8 @@ export class TitanDropEngine {
 
     const tier = this.currentTier
     const ship = getShipConfig(tier)
-    const spawnY = Math.max(GAME_CONFIG.SPAWN_Y, ship.radius + 6)
+    const radius = this.getEffectiveRadius(tier)
+    const spawnY = Math.max(GAME_CONFIG.SPAWN_Y, radius + 6)
     const body = this.spawnShipBody(tier, this.aimX, spawnY, { isFromMerge: false })
 
     this.blackHole?.newDrops.add(body.id)
@@ -395,8 +430,7 @@ export class TitanDropEngine {
    * 计算当前瞄准垂直激光线的预测落点 Y（供渲染器绘制精准辅助线）
    */
   computeDropPreviewY() {
-    const ship = getShipConfig(this.currentTier)
-    const r = ship.radius
+    const r = this.getEffectiveRadius(this.currentTier)
     const x = this.clampXForTier(this.aimX, this.currentTier)
     let landingY = GAME_CONFIG.WORLD_HEIGHT - r
 
@@ -441,6 +475,8 @@ export class TitanDropEngine {
     const subcaps = []
     /** @type {Matter.Body[]} */
     const capitals = []
+    /** @type {Matter.Body[]} */
+    const titansOnBoard = []
     /** @type {Array<{ x: number, y: number, r: number }>} */
     const occupied = []
 
@@ -449,6 +485,9 @@ export class TitanDropEngine {
       const r = body.circleRadius || getShipConfig(tier).radius
       if (tier >= CAPITAL_MIN_TIER) {
         capitals.push(body)
+        if (tier >= TITAN_TIER && !body.isStatic) {
+          titansOnBoard.push(body)
+        }
         occupied.push({ x: body.position.x, y: body.position.y, r })
       } else if (body.isStatic) {
         occupied.push({ x: body.position.x, y: body.position.y, r })
@@ -457,8 +496,8 @@ export class TitanDropEngine {
       }
     }
 
-    // 场上全为旗舰时因质量过大无法传输，不白白消耗冷却
-    if (subcaps.length === 0) {
+    // 场上全为旗舰且不足两艘泰坦时，既无可传输常规船也无双泰坦牵引目标，不白白消耗冷却
+    if (subcaps.length === 0 && titansOnBoard.length < 2) {
       return false
     }
 
@@ -557,13 +596,29 @@ export class TitanDropEngine {
       )
     }
 
-    // 2. 旗舰（Lv.8 小旗舰 / Lv.9 大航 / Lv.10 泰坦）质量过大免疫传输，原地稳固并亮起质量锁定环
+    // 2. 旗舰（Lv.8 小旗舰 / Lv.9 大航 / Lv.10 泰坦）质量过大免疫黑洞传输；
+    // 若场上有 ≥2 艘泰坦，则施加「泰坦引力潮汐」强力向彼此拉拢汇合，解决双泰坦分居两侧难以融合的痛点
+    const hasTitanTidalPull = titansOnBoard.length >= 2
+    const titanMeanX = hasTitanTidalPull
+      ? titansOnBoard.reduce((s, t) => s + t.position.x, 0) / titansOnBoard.length
+      : W / 2
     capitals.forEach((cap, idx) => {
+      const isPulledTitan = hasTitanTidalPull && cap.plugin.shipTier >= TITAN_TIER && !cap.isStatic
       if (!cap.isStatic) {
-        Body.setVelocity(cap, {
-          x: cap.velocity.x * 0.15,
-          y: cap.velocity.y * 0.15,
-        })
+        if (isPulledTitan) {
+          settleSpin(cap, false)
+          const dxToCenter = titanMeanX - cap.position.x
+          const pullVx = Math.abs(dxToCenter) > 4 ? Math.sign(dxToCenter) * 3.2 : 0
+          Body.setVelocity(cap, {
+            x: pullVx,
+            y: cap.velocity.y * 0.2,
+          })
+        } else {
+          Body.setVelocity(cap, {
+            x: cap.velocity.x * 0.15,
+            y: cap.velocity.y * 0.15,
+          })
+        }
       }
       const r = cap.circleRadius || getShipConfig(cap.plugin.shipTier).radius
       this.shockwaves.push({
@@ -571,7 +626,7 @@ export class TitanDropEngine {
         y: cap.position.y,
         radius: r * 0.85,
         maxRadius: r * 1.45,
-        color: '#f59e0b',
+        color: isPulledTitan ? '#34d399' : '#f59e0b',
         lineWidth: 3.2,
         life: 0,
         maxLife: 620,
@@ -581,8 +636,8 @@ export class TitanDropEngine {
           x: cap.position.x,
           y: Math.max(96, cap.position.y - r * 0.5),
           vy: -0.032,
-          text: '⚓ 质量过大 · 旗舰免疫传输',
-          color: '#fde68a',
+          text: isPulledTitan ? '🌀 引力潮汐 · 牵引泰坦汇合' : '⚓ 质量过大 · 旗舰免疫传输',
+          color: isPulledTitan ? '#6ee7b7' : '#fde68a',
           scale: 0.92,
           life: 0,
           maxLife: 1350,
@@ -627,9 +682,13 @@ export class TitanDropEngine {
       y: GAME_CONFIG.DANGER_LINE_Y + 56,
       vy: -0.042,
       text:
-        capitals.length > 0
-          ? `⚡ 虫洞传输 ${subcaps.length} 艘常规船！`
-          : '⚡ 引力传输力场振荡器 · 激活！',
+        hasTitanTidalPull && subcaps.length > 0
+          ? `🌀 传输 ${subcaps.length} 艘常规船 · 牵引双泰坦汇合！`
+          : hasTitanTidalPull
+            ? '🌀 引力潮汐 · 牵引双泰坦汇合！'
+            : capitals.length > 0
+              ? `⚡ 虫洞传输 ${subcaps.length} 艘常规船！`
+              : '⚡ 引力传输力场振荡器 · 激活！',
       color: '#6ee7b7',
       scale: 1.12,
       life: 0,
@@ -1359,6 +1418,7 @@ export class TitanDropEngine {
     this._accumulatorMs += dt
     let steps = 0
     while (this._accumulatorMs >= FIXED_STEP_MS && steps < 4) {
+      this._applyTitanMutualGravity()
       Engine.update(this.matterEngine, FIXED_STEP_MS)
       const physDt = FIXED_STEP_MS * (this.matterEngine.timing.timeScale ?? 1)
       for (const body of this.shipBodies.values()) {
@@ -1452,8 +1512,8 @@ export class TitanDropEngine {
           const strikeFull = this.strikeCharges >= GAME_CONFIG.MAX_STRIKE_CHARGES
           this.strikeCharges = Math.min(GAME_CONFIG.MAX_STRIKE_CHARGES, this.strikeCharges + 1)
           this.bannerText = strikeFull
-            ? `小旗舰就绪 · 定点击毁已满（${GAME_CONFIG.MAX_STRIKE_CHARGES}/${GAME_CONFIG.MAX_STRIKE_CHARGES}）快使用`
-            : '小旗舰就绪 · 定点击毁 +1'
+            ? `小旗舰就绪 · 无畏炸弹已满（${GAME_CONFIG.MAX_STRIKE_CHARGES}/${GAME_CONFIG.MAX_STRIKE_CHARGES}）快使用`
+            : '小旗舰就绪 · 无畏炸弹 +1'
           this.bannerMaxMs = this.bannerLifeMs = 2000
         }
         if (newTier === 9 && this.carrierEnabled) {
@@ -1472,6 +1532,7 @@ export class TitanDropEngine {
           const prodUpgraded =
             nextProdStage && nextProdStage.stage !== prevProdStage?.stage ? nextProdStage : null
           if (prodUpgraded) {
+            this._syncBoardShipRadii()
             if (this.currentTier < prodUpgraded.minTier) {
               this.currentTier = this._pickDropTier()
               this.aimX = this.clampXForTier(this.aimX, this.currentTier)
@@ -1486,10 +1547,13 @@ export class TitanDropEngine {
           if (verCfg.features.enableTitanWeapons) {
             this.lanceCharges = Math.min(GAME_CONFIG.MAX_LANCE_CHARGES, this.lanceCharges + 1)
           }
-          if (verCfg.features.enableGtfo && getDifficultyMode(this.difficultyId).allowShake) {
-            this.shakeCharges += 1
+          const shakeEnabled =
+            verCfg.features.enableGtfo && getDifficultyMode(this.difficultyId).allowShake
+          const shakeFull = shakeEnabled && this.shakeCharges >= GAME_CONFIG.MAX_SHAKE_CHARGES
+          if (shakeEnabled) {
+            this.shakeCharges = Math.min(GAME_CONFIG.MAX_SHAKE_CHARGES, this.shakeCharges + 1)
           }
-          this._spawnTitanCelebration(spawned.position.x, spawned.position.y, lanceFull, prodUpgraded)
+          this._spawnTitanCelebration(spawned.position.x, spawned.position.y, lanceFull, prodUpgraded, shakeFull)
           this.callbacks.onTitanForged?.({
             titanCount: this.titanCount,
             score: this.score,
@@ -1636,18 +1700,22 @@ export class TitanDropEngine {
     }
   }
 
-  _spawnTitanCelebration(x, y, lanceFull = false, prodUpgraded = null) {
+  _spawnTitanCelebration(x, y, lanceFull = false, prodUpgraded = null, shakeFull = false) {
     const titanShip = getShipConfig(TITAN_TIER)
     const verCfg = getGameVersion(this.versionId)
     this.flashColor = '#facc15'
     this.flashAlpha = 0.84
     this.shakeIntensity = 13
+    const lancePart = lanceFull
+      ? `末日已满（${GAME_CONFIG.MAX_LANCE_CHARGES}/${GAME_CONFIG.MAX_LANCE_CHARGES}）`
+      : '末日 +1'
+    const shakePart = shakeFull
+      ? `振荡已满（${GAME_CONFIG.MAX_SHAKE_CHARGES}/${GAME_CONFIG.MAX_SHAKE_CHARGES}）`
+      : '振荡 +1'
     this.bannerText = prodUpgraded
       ? `🏭 ${prodUpgraded.stageName} · 起投升级 ${prodUpgraded.label}`
       : verCfg.features.enableTitanWeapons
-        ? lanceFull
-          ? `👑 第 ${this.titanCount} 艘泰坦 · 末日已满（${GAME_CONFIG.MAX_LANCE_CHARGES}/${GAME_CONFIG.MAX_LANCE_CHARGES}）· 振荡 +1`
-          : `👑 第 ${this.titanCount} 艘泰坦 · 末日 +1 · 振荡 +1`
+        ? `👑 第 ${this.titanCount} 艘泰坦 · ${lancePart} · ${shakePart}`
         : `👑 泰坦装配完成！已合出第 ${this.titanCount} 艘泰坦`
     this.bannerMaxMs = prodUpgraded ? 3400 : 2800
     this.bannerLifeMs = this.bannerMaxMs
@@ -2126,12 +2194,57 @@ export class TitanDropEngine {
     }
   }
 
+  /**
+   * 方案 A+B：双泰坦相互引力（平时温和双星引力，开启引力传输振荡器时强力潮汐牵引）
+   * 解决两艘泰坦滚到左右两侧后贴墙卡死、难以碰撞融合的痛点
+   */
+  _applyTitanMutualGravity() {
+    /** @type {Matter.Body[]} */
+    const titans = []
+    for (const body of this.shipBodies.values()) {
+      if (!body.isStatic && body.plugin.shipTier >= TITAN_TIER) {
+        titans.push(body)
+      }
+    }
+    if (titans.length < 2) return
+
+    const tidalBoost = this.shakeGraceMs > 0 && Boolean(this.blackHole)
+    const accel = tidalBoost ? 0.0011 : 0.00024
+    const yScale = tidalBoost ? 0.4 : 0.35
+
+    for (let i = 0; i < titans.length; i++) {
+      const a = titans[i]
+      if (tidalBoost) settleSpin(a, false)
+      for (let j = i + 1; j < titans.length; j++) {
+        const b = titans[j]
+        const dx = b.position.x - a.position.x
+        const dy = b.position.y - a.position.y
+        const dist = Math.hypot(dx, dy)
+        if (dist < 1) continue
+        const nx = dx / dist
+        const ny = (dy / dist) * yScale
+        Body.applyForce(a, a.position, {
+          x: a.mass * accel * nx,
+          y: a.mass * accel * ny,
+        })
+        Body.applyForce(b, b.position, {
+          x: -b.mass * accel * nx,
+          y: -b.mass * accel * ny,
+        })
+      }
+    }
+  }
+
   /** 获取当前运行状态快照（供 HUD 同步） */
   getSnapshot() {
     let subcapCount = 0
+    let titanOnBoardCount = 0
     for (const body of this.shipBodies.values()) {
-      if (!body.isStatic && (body.plugin.shipTier || 0) < CAPITAL_MIN_TIER) {
+      const tier = body.plugin.shipTier || 0
+      if (!body.isStatic && tier < CAPITAL_MIN_TIER) {
         subcapCount += 1
+      } else if (!body.isStatic && tier >= TITAN_TIER) {
+        titanOnBoardCount += 1
       }
     }
     const verCfg = getGameVersion(this.versionId)
@@ -2168,7 +2281,7 @@ export class TitanDropEngine {
         allowShake &&
         this.shakeCharges > 0 &&
         this.shakeCooldownMs <= 0 &&
-        subcapCount > 0 &&
+        (subcapCount > 0 || titanOnBoardCount >= 2) &&
         !this.isGameOver,
       lanceCharges: enableTitanWeapons ? this.lanceCharges : 0,
       hasTitanOnBoard: Boolean(this.findLanceOriginTitan()),
@@ -2207,6 +2320,7 @@ export class TitanDropEngine {
       maxTier: this.maxTier,
       fleetFull: this.fleetFull,
       reviveUsed: this.reviveUsed,
+      isCheatRun: this.isCheatRun,
       maxShipName: highestShip.name,
       runId: this.runId,
       dropCount: this.dropCount,
@@ -2258,6 +2372,7 @@ export class TitanDropEngine {
       elapsedMs: Math.round(this.elapsedMs),
       shakeCooldownMs: Math.round(this.shakeCooldownMs),
       shakeCharges: this.shakeCharges,
+      isCheatRun: this.isCheatRun,
       strikeCharges: this.strikeCharges,
       carrierCharges: this.carrierCharges,
       carrierCooldown: this.carrierCooldown,
@@ -2369,7 +2484,10 @@ export class TitanDropEngine {
       Math.min(maxShakeCd, Math.round(Number(state.shakeCooldownMs) || 0))
     )
     if (typeof state.shakeCharges === 'number' && Number.isFinite(state.shakeCharges)) {
-      this.shakeCharges = Math.max(0, Math.floor(state.shakeCharges))
+      this.shakeCharges = Math.min(
+        GAME_CONFIG.MAX_SHAKE_CHARGES,
+        Math.max(0, Math.floor(state.shakeCharges)),
+      )
     }
     if (this.carrierEnabled) {
       this.strikeCharges = Number.isSafeInteger(state.strikeCharges)
@@ -2393,6 +2511,7 @@ export class TitanDropEngine {
       Math.max(0, Math.floor(Number(state.lanceCharges) || 0)),
     )
     this.reviveUsed = Boolean(state.reviveUsed)
+    this.isCheatRun = Boolean(state.isCheatRun)
     // Matter 在续盘时分配新 ID，按存档中的舰船顺序重建未结算的命中关系。
     if (getGameVersion(this.versionId).features.enableTitanWeapons) {
       const bodies = [...this.shipBodies.values()]
@@ -2421,6 +2540,64 @@ export class TitanDropEngine {
     this._evaluateDangerAndTiDi(0)
     this._emitStateChange()
     return true
+  }
+
+  /** 作弊模式：手动跳转本局泰坦波次（0～255），自动同步对应产能跃升阶段与待投槽 */
+  applyCheatWave(targetTitans) {
+    if (this.isGameOver) return false
+    const clamped = Math.max(0, Math.min(TITAN_FLEET_LIMIT - 1, Math.floor(Number(targetTitans) || 0)))
+    this.isCheatRun = true
+    this.titanCount = clamped
+    if (clamped > 0) {
+      this.maxTier = Math.max(this.maxTier, TITAN_TIER)
+    }
+    this._syncBoardShipRadii()
+    this.currentTier = this._pickDropTier()
+    this.nextTier = this._pickDropTier()
+    this.aimX = this.clampXForTier(this.aimX, this.currentTier)
+    const stage = getProductionStage(this.titanCount, this._isProductionBoostEnabled())
+    this.bannerText = stage
+      ? `🔧 作弊跳波 · 第 ${clamped} 艘泰坦（${stage.stageName} ${stage.label}）`
+      : `🔧 作弊跳波 · 已设为第 ${clamped} 艘泰坦`
+    this.bannerMaxMs = this.bannerLifeMs = 2400
+    this._emitStateChange()
+    return true
+  }
+
+  /** 作弊模式：一键补满全部主动技能充能并清空冷却 */
+  cheatRefillSkills() {
+    if (this.isGameOver) return false
+    this.isCheatRun = true
+    const verCfg = getGameVersion(this.versionId)
+    if (this.carrierEnabled) {
+      this.strikeCharges = GAME_CONFIG.MAX_STRIKE_CHARGES
+      this.carrierCharges = GAME_CONFIG.MAX_CARRIER_CHARGES
+      this.carrierCooldown = 0
+    }
+    if (verCfg.features.enableTitanWeapons) {
+      this.lanceCharges = GAME_CONFIG.MAX_LANCE_CHARGES
+    }
+    if (verCfg.features.enableGtfo && getDifficultyMode(this.difficultyId).allowShake) {
+      this.shakeCharges = GAME_CONFIG.MAX_SHAKE_CHARGES
+      this.shakeCooldownMs = 0
+    }
+    this.bannerText = '🔧 作弊模式 · 全部技能充能已补满'
+    this.bannerMaxMs = this.bannerLifeMs = 1800
+    this._emitStateChange()
+    return true
+  }
+
+  /** 作弊模式：在安全区空投指定等级舰船（用于快速体验合成/双泰坦/满编） */
+  cheatSpawnShip(tier, x = GAME_CONFIG.WORLD_WIDTH / 2, y = GAME_CONFIG.DANGER_LINE_Y + 120) {
+    if (this.isGameOver) return null
+    const safeTier = Math.max(0, Math.min(SHIPS.length - 1, Math.floor(Number(tier) || 0)))
+    this.isCheatRun = true
+    this.dropCount = Math.max(1, this.dropCount + 1)
+    this.maxTier = Math.max(this.maxTier, safeTier)
+    const body = this.spawnShipBody(safeTier, x, y, { isFromMerge: true })
+    this._lastMotionAtMs = this.elapsedMs
+    this._emitStateChange()
+    return body
   }
 
   _emitStateChange() {

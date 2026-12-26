@@ -124,6 +124,9 @@ export class GameRenderer {
     this._drawBackdrop(ctx, W, H, engine, this._dilatedMs)
     this._drawDangerLine(ctx, W, engine, this._dilatedMs)
     if (!cleanSnapshot) {
+      this._drawTitanGravityTether(ctx, engine, nowMs)
+    }
+    if (!cleanSnapshot) {
       if (engine.isLanceAiming) {
         this._drawLanceAimCorridor(ctx, engine, nowMs)
       } else if (!engine.carrierAim) {
@@ -326,14 +329,19 @@ export class GameRenderer {
     if (engine.isGameOver) return
 
     const ship = getFactionShipConfig(engine.currentTier, getActiveFactionId())
+    const r =
+      typeof engine.getEffectiveRadius === 'function'
+        ? engine.getEffectiveRadius(engine.currentTier)
+        : ship.radius
+    const sizeScale = r / ship.radius
     const x = engine.clampXForTier(engine.aimX, engine.currentTier)
-    const y = Math.max(GAME_CONFIG.SPAWN_Y, ship.radius + 6)
+    const y = Math.max(GAME_CONFIG.SPAWN_Y, r + 6)
     const landingY = engine.computeDropPreviewY()
 
     // 垂直瞄准虚线激光（按住瞄准时更亮，桌面悬停时保持清晰引导）
     ctx.save()
     const beamAlpha = engine.isAiming ? 0.72 : 0.34
-    const grad = ctx.createLinearGradient(x, y + ship.radius, x, landingY)
+    const grad = ctx.createLinearGradient(x, y + r, x, landingY)
     grad.addColorStop(0, `rgba(56, 189, 248, ${beamAlpha})`)
     grad.addColorStop(0.85, `rgba(56, 189, 248, ${beamAlpha * 0.4})`)
     grad.addColorStop(1, 'rgba(250, 204, 21, 0.72)')
@@ -364,11 +372,12 @@ export class GameRenderer {
 
     ctx.globalAlpha = readyRatio < 1 ? 0.58 + 0.35 * readyRatio : 0.96
     ctx.translate(x, y)
-    ctx.scale(scale, scale)
+    ctx.scale(scale * sizeScale, scale * sizeScale)
     ctx.drawImage(sprite, -logicalSize / 2, -logicalSize / 2, logicalSize, logicalSize)
+    ctx.scale(1 / sizeScale, 1 / sizeScale)
 
     // 瞄准轨道微光括号
-    const bracketR = ship.radius + 7 + Math.sin(nowMs * 0.008) * 1.5
+    const bracketR = r + 7 + Math.sin(nowMs * 0.008) * 1.5
     ctx.strokeStyle = engine.isAiming ? '#38bdf8' : 'rgba(56, 189, 248, 0.42)'
     ctx.lineWidth = 1.5
     ctx.beginPath()
@@ -424,12 +433,14 @@ export class GameRenderer {
       if (pose) ctx.scale(pose.scale, pose.scale)
 
       // 泰坦专属动态圣辉外环
+      const r = body.circleRadius || ship.radius
+      const sizeScale = r / ship.radius
       if (tier === TITAN_TIER) {
         ctx.save()
         ctx.strokeStyle = `rgba(254, 240, 138, ${0.28 + 0.38 * titanPulse})`
         ctx.lineWidth = 3
         ctx.beginPath()
-        ctx.arc(0, 0, ship.radius + 3 + titanPulse * 4.5, 0, Math.PI * 2)
+        ctx.arc(0, 0, r + 3 + titanPulse * 4.5, 0, Math.PI * 2)
         ctx.stroke()
         ctx.restore()
       }
@@ -442,26 +453,26 @@ export class GameRenderer {
         ctx.lineWidth = 2.6
         ctx.setLineDash([6, 4])
         ctx.beginPath()
-        ctx.arc(0, 0, ship.radius + 4, 0, Math.PI * 2)
+        ctx.arc(0, 0, r + 4, 0, Math.PI * 2)
         ctx.stroke()
         ctx.restore()
       }
 
-      // 绘制旋转的护盾+飞船高清精灵
+      // 绘制旋转的护盾+飞船高清精灵（按当前产能视角比例缩放，与物理圆 1:1 吻合）
       ctx.save()
-      ctx.scale(popScale, popScale)
+      ctx.scale(popScale * sizeScale, popScale * sizeScale)
       ctx.rotate(pose?.angle ?? body.angle)
       ctx.drawImage(sprite, -logicalSize / 2, -logicalSize / 2, logicalSize, logicalSize)
       ctx.restore()
 
       // 保持直立的舰船微标签（方便玩家一眼区分中大型舰船）
-      if (ship.radius >= 30) {
-        const label = ship.radius >= 44 ? ship.hullShort : `L${ship.level}`
-        const fontSize = Math.max(9, Math.min(13, Math.round(ship.radius * 0.19)))
+      if (r >= 24) {
+        const label = r >= 34 ? ship.hullShort : `L${ship.level}`
+        const fontSize = Math.max(9, Math.min(13, Math.round(r * 0.21)))
         ctx.font = `700 ${fontSize}px "JetBrains Mono", "Cascadia Mono", Consolas, monospace`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        const tagY = ship.radius * 0.66
+        const tagY = r * 0.66
         const textW = ctx.measureText(label).width
         const boxW = textW + 10
         const boxH = fontSize + 5
@@ -481,9 +492,9 @@ export class GameRenderer {
       const maxHp = body.plugin.maxHp || ship.maxHp || 100
       if (hp < maxHp && hp > 0) {
         const ratio = Math.max(0, Math.min(1, hp / maxHp))
-        const barW = Math.min(60, Math.max(24, Math.round(ship.radius * 1.12)))
-        const barH = ship.radius >= 50 ? 6 : 4.5
-        const barY = -ship.radius * 0.68
+        const barW = Math.min(60, Math.max(24, Math.round(r * 1.12)))
+        const barH = r >= 46 ? 6 : 4.5
+        const barY = -r * 0.68
         const fillColor =
           ratio > 0.55 ? '#34d399' : ratio > 0.28 ? '#f59e0b' : '#f43f5e'
 
@@ -632,6 +643,43 @@ export class GameRenderer {
       ctx.stroke()
       ctx.restore()
     }
+  }
+
+  /** 场上存在 ≥2 艘泰坦时，绘制微妙的双星引力牵引弦（振荡潮汐期自动强化为青绿潮汐流光） */
+  _drawTitanGravityTether(ctx, engine, nowMs) {
+    const titans = typeof engine.getTitansOnBoard === 'function' ? engine.getTitansOnBoard() : []
+    if (titans.length < 2) return
+    const tidalBoost = engine.shakeGraceMs > 0 && Boolean(engine.blackHole)
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * (tidalBoost ? 0.015 : 0.005))
+
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < titans.length; i++) {
+      for (let j = i + 1; j < titans.length; j++) {
+        const a = titans[i].position
+        const b = titans[j].position
+        const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
+        if (tidalBoost) {
+          grad.addColorStop(0, 'rgba(52, 211, 153, 0.72)')
+          grad.addColorStop(0.5, 'rgba(167, 243, 208, 0.95)')
+          grad.addColorStop(1, 'rgba(52, 211, 153, 0.72)')
+        } else {
+          grad.addColorStop(0, 'rgba(250, 204, 21, 0.14)')
+          grad.addColorStop(0.5, 'rgba(253, 224, 71, 0.34)')
+          grad.addColorStop(1, 'rgba(250, 204, 21, 0.14)')
+        }
+        ctx.strokeStyle = grad
+        ctx.lineWidth = tidalBoost ? 3.2 + pulse * 1.4 : 1.5 + pulse * 0.6
+        ctx.setLineDash(tidalBoost ? [12, 6] : [6, 8])
+        ctx.lineDashOffset = -(nowMs * (tidalBoost ? 0.08 : 0.025))
+        ctx.beginPath()
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, b.y)
+        ctx.stroke()
+      }
+    }
+    ctx.setLineDash([])
+    ctx.restore()
   }
 
   /** 在舰船图层之上绘制多泰坦的「发射位 / 点此切换」徽章，避免被泰坦本体遮挡 */

@@ -382,13 +382,16 @@ it('主动技能充能受方案 A 上限约束（定点击毁 10 / 铁骑轰炸 
   expect(game.carrierCharges).toBe(4)
   expect(game.bannerText).toContain('4/4')
 
-  // 合成泰坦（Lv.10）：末日武器充能保持 4 不溢出
+  // 合成泰坦（Lv.10）：末日武器充能保持 4、引力振荡保持 10 不溢出
+  game.shakeCharges = 10
   const supA = game.spawnShipBody(9, 150, 340)
   const supB = game.spawnShipBody(9, 250, 340)
   game._pendingMergePairs = [[supA, supB]]
   game._processPendingMerges()
   expect(game.lanceCharges).toBe(4)
+  expect(game.shakeCharges).toBe(10)
   expect(game.bannerText).toContain('4/4')
+  expect(game.bannerText).toContain('10/10')
 
   // 读档遇到旧存档超额充能时自动截断至上限
   game.dropCount = 1
@@ -396,9 +399,11 @@ it('主动技能充能受方案 A 上限约束（定点击毁 10 / 铁骑轰炸 
   saved.strikeCharges = 28
   saved.carrierCharges = 9
   saved.lanceCharges = 12
+  saved.shakeCharges = 25
   const restored = new TitanDropEngine({ versionId: '2.0' })
   expect(restored.importSaveState(saved)).toBe(true)
   expect(restored.strikeCharges).toBe(10)
   expect(restored.carrierCharges).toBe(4)
   expect(restored.lanceCharges).toBe(4)
+  expect(restored.shakeCharges).toBe(10)
 })

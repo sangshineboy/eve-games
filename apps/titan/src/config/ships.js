@@ -79,6 +79,7 @@ export const GAME_CONFIG = {
   MAX_STRIKE_CHARGES: 10,
   MAX_CARRIER_CHARGES: 4,
   MAX_LANCE_CHARGES: 4,
+  MAX_SHAKE_CHARGES: 10,
   /** 两个泰坦相撞触发“末日武器超载”终极爆炸时的加分倍率 */
   TITAN_CLASH_MULTIPLIER: 2,
   /** 顶部「返回游戏大厅」跳转路径（子路径部署 /titan/ 时自动回到大厅根目录 /） */
@@ -739,6 +740,7 @@ export const TITAN_PRODUCTION_TIERS = [
     minTitans: 10,
     minTier: 2,
     maxTier: 5,
+    radiusScale: 0.9,
     label: '穿梭～巡洋（Lv.2～5）',
     dropWeights: { 2: 24, 3: 26, 4: 26, 5: 24 },
   },
@@ -748,6 +750,7 @@ export const TITAN_PRODUCTION_TIERS = [
     minTitans: 30,
     minTier: 3,
     maxTier: 6,
+    radiusScale: 0.82,
     label: '护卫～战巡（Lv.3～6）',
     dropWeights: { 3: 24, 4: 26, 5: 26, 6: 24 },
   },
@@ -757,6 +760,7 @@ export const TITAN_PRODUCTION_TIERS = [
     minTitans: 80,
     minTier: 4,
     maxTier: 7,
+    radiusScale: 0.74,
     label: '驱逐～战列（Lv.4～7）',
     dropWeights: { 4: 24, 5: 26, 6: 26, 7: 24 },
   },
@@ -766,10 +770,21 @@ export const TITAN_PRODUCTION_TIERS = [
     minTitans: 160,
     minTier: 5,
     maxTier: 7,
+    radiusScale: 0.68,
     label: '巡洋～战列（Lv.5～7）',
     dropWeights: { 5: 25, 6: 35, 7: 40 },
   },
 ]
+
+/**
+ * 获取当前产能阶段对应的舰船缩放倍率（随后期高阶投放自动拉远视角，避免棋盘拥挤）
+ * @param {number} titanCount
+ * @param {boolean} [enabled=true]
+ */
+export function getProductionRadiusScale(titanCount = 0, enabled = true) {
+  const stage = getProductionStage(titanCount, enabled)
+  return stage?.radiusScale ?? 1
+}
 
 /**
  * 获取当前泰坦数对应的产能跃升阶段（未达 10 艘或未启用时返回 null）

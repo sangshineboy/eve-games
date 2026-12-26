@@ -780,6 +780,7 @@ body {
 }
 
 .lance-btn.is-full:not(:disabled):not(.is-aiming),
+.shake-btn.is-full:not(:disabled),
 .titan-menu-trigger.is-full:not(:disabled) {
   border-color: rgba(250, 204, 21, 0.9);
   box-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
@@ -1876,6 +1877,98 @@ body {
 .stats-note-box--accent {
   border-color: rgba(56, 189, 248, 0.38);
   background: rgba(14, 116, 144, 0.14);
+}
+
+/* 隐藏作弊 / 测试控制台弹窗 */
+.modal-card--cheat {
+  max-width: 420px;
+}
+
+.cheat-note {
+  margin: 0 0 12px;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.cheat-wave-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.cheat-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cheat-input-group {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cheat-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: rgba(5, 13, 28, 0.72);
+  color: var(--gold);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.cheat-apply-btn {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 16px;
+  height: 40px;
+}
+
+.cheat-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.cheat-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: rgba(14, 30, 56, 0.72);
+  color: var(--text);
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.cheat-chip:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.cheat-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-theme='light'] .cheat-input {
+  background: #f8fafc;
+  color: #b45309;
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+html[data-theme='light'] .cheat-chip {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
 }
 
 /* Toast 提示 */

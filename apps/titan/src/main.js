@@ -175,6 +175,14 @@ const els = {
   infoModalTitle: $('info-modal-title'),
   infoModalBody: $('info-modal-body'),
   infoModalClose: $('info-modal-close'),
+  brandEmblem: document.querySelector('.brand-emblem'),
+  cheatModal: $('cheat-modal'),
+  cheatModalClose: $('cheat-modal-close'),
+  cheatWaveInput: /** @type {HTMLInputElement | null} */ ($('cheat-wave-input')),
+  btnCheatApplyWave: $('btn-cheat-apply-wave'),
+  btnCheatRefill: $('btn-cheat-refill'),
+  btnCheatSpawnTitan: $('btn-cheat-spawn-titan'),
+  btnCheatSpawnSupers: $('btn-cheat-spawn-supers'),
   skillTooltip: $('skill-tooltip'),
   skillTooltipTitle: $('skill-tooltip-title'),
   skillTooltipDesc: $('skill-tooltip-desc'),
@@ -622,22 +630,24 @@ function syncHud(snapshot) {
       const cdSec = Math.ceil((snapshot.shakeCooldownMs || 0) / 1000)
       const charges = snapshot.shakeCharges ?? 0
       els.btnShake.dataset.state = !charges ? '已耗尽' : cdSec ? cdSec + 's' : '×' + charges
+      const maxShake = GAME_CONFIG.MAX_SHAKE_CHARGES
       if (charges <= 0) {
-        els.shakeBtnText.textContent = '引力传输力场振荡器 · 已耗尽（合泰坦 +1）'
+        els.shakeBtnText.textContent = '引力传输力场振荡器 · 已耗尽'
         els.btnShake.disabled = true
       } else if (cdSec > 0) {
-        els.shakeBtnText.textContent = `引力传输力场振荡器 · 充能 ${cdSec}s（×${charges}）`
+        els.shakeBtnText.textContent = `引力传输力场振荡器 · ${cdSec}s`
         els.btnShake.disabled = true
       } else if (snapshot.shipCount === 0 || snapshot.isGameOver) {
-        els.shakeBtnText.textContent = `引力传输力场振荡器 ×${charges}`
+        els.shakeBtnText.textContent = `引力传输力场振荡器 ×${charges}/${maxShake}`
         els.btnShake.disabled = true
-      } else if (snapshot.subcapCount === 0) {
-        els.shakeBtnText.textContent = `引力传输力场振荡器 · 仅剩旗舰（×${charges}）`
+      } else if (!snapshot.shakeReady) {
+        els.shakeBtnText.textContent = '引力传输力场振荡器 · 仅剩旗舰'
         els.btnShake.disabled = true
       } else {
-        els.shakeBtnText.textContent = `引力传输力场振荡器 ×${charges}`
+        els.shakeBtnText.textContent = `引力传输力场振荡器 ×${charges}/${maxShake}`
         els.btnShake.disabled = false
       }
+      els.btnShake.classList.toggle('is-full', !els.btnShake.disabled && charges >= maxShake)
     }
 
     if (els.shakeRowTitan) els.shakeRowTitan.hidden = !showLance
@@ -718,22 +728,33 @@ function openKillmailModal(summary) {
   // 先确保画布绘出无红闪、无震屏偏移的清晰终局舰队布局帧，供战损海报截取
   renderer.render(engine, performance.now(), { cleanSnapshot: true })
 
-  const { record, isNewScoreRecord, isNewTitanRecord, isBestRun, runTime } = saveRunToRecord(
-    { ...summary, factionId: activeFactionId },
-    activeDifficultyId
-  )
-  bestRecord = record
-  els.hudBest.textContent = `历史最佳 ${formatIsk(record.bestScore)}`
+  let record = bestRecord
+  let isNewScoreRecord = false
+  let isNewTitanRecord = false
+  let isBestRun = false
+  let runTime = Date.now()
+  if (!summary.isCheatRun) {
+    const saved = saveRunToRecord({ ...summary, factionId: activeFactionId }, activeDifficultyId)
+    record = saved.record
+    isNewScoreRecord = saved.isNewScoreRecord
+    isNewTitanRecord = saved.isNewTitanRecord
+    isBestRun = saved.isBestRun
+    runTime = saved.runTime
+    bestRecord = record
+    els.hudBest.textContent = `历史最佳 ${formatIsk(record.bestScore)}`
+  }
 
-  // 自动生成压缩 JPEG 战报截图并挂接到「最近三局」记录，方便随时回看
-  const archivePosterUrl = generateKillmailPoster({
-    boardCanvas: els.canvas,
-    summary,
-    bestRecord: record,
-    factionId: activeFactionId,
-    format: 'image/jpeg',
-    quality: 0.82,
-  })
+  // 自动生成压缩 JPEG 战报截图并挂接到「最近三局」记录，方便随时回看（作弊测试局不污染历史榜单）
+  const archivePosterUrl = summary.isCheatRun
+    ? ''
+    : generateKillmailPoster({
+        boardCanvas: els.canvas,
+        summary,
+        bestRecord: record,
+        factionId: activeFactionId,
+        format: 'image/jpeg',
+        quality: 0.82,
+      })
   if (archivePosterUrl) {
     attachRecentRunPoster(runTime, archivePosterUrl)
     if (isBestRun) {
@@ -754,7 +775,7 @@ function openKillmailModal(summary) {
   els.kmCard?.classList.toggle('has-titan', hasTitan)
   els.kmCard?.classList.toggle('is-fleet-full', Boolean(summary.fleetFull))
   if (els.kmVersion) {
-    els.kmVersion.textContent = verCfg.tag
+    els.kmVersion.textContent = summary.isCheatRun ? `${verCfg.tag} · 作弊测试` : verCfg.tag
     els.kmVersion.classList.toggle('is-legacy', Boolean(verCfg.isLegacy))
   }
   els.kmTime.textContent = formatEveTimestamp()
@@ -811,6 +832,7 @@ function closeAllModals() {
   els.guideModal.hidden = true
   if (els.versionModal) els.versionModal.hidden = true
   if (els.infoModal) els.infoModal.hidden = true
+  if (els.cheatModal) els.cheatModal.hidden = true
 }
 
 /** 打开页脚站点信息 / 合规声明 / 反馈 / 访问统计口径弹窗（复用站群统一文案） */
@@ -997,7 +1019,7 @@ function bindCanvasPointerControls() {
     btn.style.setProperty('--weapon', weapons[kind].color)
     btn.title =
       kind === 'strike'
-        ? '定点击毁：每合成 1 艘小旗舰 +1 次（上限 10 次），支持连续多选一并击毁（常规船 1 次；旗舰按剩余血量百分比发动无畏炸弹，满血小旗舰3/大航6/泰坦10次）'
+        ? '无畏炸弹：每合成 1 艘小旗舰 +1 次（上限 10 次），点诱导召唤无畏进场集火秒杀，支持连续多选（常规船 1 次；旗舰满血小旗舰3/大航6/泰坦10次，按剩余血量百分比递减）'
         : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，冷却 5 秒），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
     btn.onclick = () => {
       sound.unlock()
@@ -1038,10 +1060,10 @@ function bindCanvasPointerControls() {
         const { bodies, totalCost } = getStrikeSelection(engine)
         selected = bodies.length > 0
         const label = selected
-          ? `定点击毁 · 已选 ${bodies.length} 艘（消耗 ${totalCost}/${engine.strikeCharges} 次，可继续多选）`
+          ? `无畏炸弹 · 已选 ${bodies.length} 艘（消耗 ${totalCost}/${engine.strikeCharges} 次，可继续多选）`
           : engine.strikeCharges >= 3
-            ? '定点击毁 · 可连续点选多艘舰船（常规 1 次 / 满血小旗舰3/大航6/泰坦10次无畏进场）'
-            : '定点击毁 · 可连续点选多艘常规船（再点取消）'
+            ? '无畏炸弹 · 可连续点选多艘舰船（常规 1 次 / 满血小旗舰3/大航6/泰坦10次）'
+            : '无畏炸弹 · 可连续点选多艘常规船（再点取消）'
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
         confirm.disabled = !selected || activePointerId !== null
       } else {
@@ -1644,8 +1666,8 @@ function bindUiEvents() {
     const reaperLabel = getFactionReaperConfig(activeFactionId).name.replace(/^「[^」]+」/, '')
     const map = {
       strike: {
-        title: '定点击毁 · 支持多选与无畏炸弹',
-        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次（上限 10 次，满仓请及时使用）。瞄准时可连续点选多艘舰船一并齐射（再点可取消）：常规船 1 次，旗舰按剩余血量百分比动态计算无畏炸弹消耗（满血小旗舰3/大航6/泰坦10次，最低 1 次，不计分）。',
+        title: '无畏炸弹 · 诱导多选集火',
+        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次（上限 10 次，满仓请及时使用）。瞄准时可连续点选多艘舰船点亮诱导召唤无畏进场集火（再点取消）：常规船 1 次，旗舰按剩余血量百分比动态计算消耗（满血小旗舰3/大航6/泰坦10次，最低 1 次，不计分）。',
       },
       bomb: {
         title: '铁骑轰炸 · 大航技能',
@@ -1653,7 +1675,7 @@ function bindUiEvents() {
       },
       gtfo: {
         title: '引力传输力场振荡器',
-        desc: '开启虫洞随机重排场上常规舰船（Lv.0～7）缓解拥堵，旗舰（Lv.8+）质量过大免疫传输。震荡期间免触发警戒线报警；每合成 1 艘泰坦补充 +1 次。',
+        desc: '开启虫洞随机重排场上常规舰船（Lv.0～7）缓解拥堵，旗舰免疫传输；场上 ≥2 艘泰坦时，双泰坦自带双星引力，开启振荡器更会触发强力引力潮汐将分散的泰坦拉拢融合。震荡期间免触发警戒线报警；每合成 1 艘泰坦补充 +1 次（上限 10 次）。',
       },
       'titan-menu': {
         title: '泰坦末日武器（需泰坦在场）',
@@ -2192,6 +2214,90 @@ function bindUiEvents() {
     if (e.target === els.infoModal) els.infoModal.hidden = true
   })
 
+  // 隐藏作弊模式入口：2.5 秒内连续点击左上角神使级图标 5 次打开作弊控制台
+  let cheatTapCount = 0
+  let cheatTapTimer = null
+  const openCheatModal = () => {
+    if (!els.cheatModal) return
+    if (els.cheatWaveInput) {
+      els.cheatWaveInput.value = String(Math.min(255, engine.titanCount || 10))
+    }
+    els.cheatModal.hidden = false
+    els.cheatWaveInput?.focus({ preventScroll: true })
+  }
+  els.brandEmblem?.addEventListener('click', () => {
+    cheatTapCount += 1
+    if (cheatTapTimer) clearTimeout(cheatTapTimer)
+    if (cheatTapCount >= 5) {
+      cheatTapCount = 0
+      sound.unlock()
+      sound.playUiClick()
+      openCheatModal()
+      return
+    }
+    cheatTapTimer = setTimeout(() => {
+      cheatTapCount = 0
+      cheatTapTimer = null
+    }, 2500)
+  })
+  els.cheatModalClose?.addEventListener('click', () => {
+    if (els.cheatModal) els.cheatModal.hidden = true
+  })
+  els.cheatModal?.addEventListener('click', (e) => {
+    if (e.target === els.cheatModal) els.cheatModal.hidden = true
+  })
+  const applyCheatWaveValue = (raw) => {
+    const val = Math.max(0, Math.min(255, Math.floor(Number(raw) || 0)))
+    if (els.cheatWaveInput) els.cheatWaveInput.value = String(val)
+    if (engine.isGameOver) {
+      showToast('当前对局已结束，请先重开一局再使用作弊模式', 2000)
+      return
+    }
+    if (engine.applyCheatWave(val)) {
+      sound.playUiClick()
+      persistCurrentRunNow()
+      if (els.cheatModal) els.cheatModal.hidden = true
+      showToast(`🔧 已跳转至第 ${val} 艘泰坦波次（本局不计入战绩榜）`, 2400)
+    }
+  }
+  els.btnCheatApplyWave?.addEventListener('click', () => {
+    applyCheatWaveValue(els.cheatWaveInput?.value)
+  })
+  els.cheatWaveInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') applyCheatWaveValue(els.cheatWaveInput?.value)
+  })
+  document.querySelectorAll('[data-cheat-wave]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyCheatWaveValue(btn.getAttribute('data-cheat-wave'))
+    })
+  })
+  els.btnCheatRefill?.addEventListener('click', () => {
+    if (engine.cheatRefillSkills()) {
+      sound.playUiClick()
+      persistCurrentRunNow()
+      if (els.cheatModal) els.cheatModal.hidden = true
+      showToast('⚡ 已补满全部技能充能并清空冷却', 2000)
+    }
+  })
+  els.btnCheatSpawnTitan?.addEventListener('click', () => {
+    if (engine.cheatSpawnShip(10, 140 + Math.random() * 140, GAME_CONFIG.DANGER_LINE_Y + 130)) {
+      sound.playUiClick()
+      persistCurrentRunNow()
+      if (els.cheatModal) els.cheatModal.hidden = true
+      showToast('👑 已在战场空投 1 艘泰坦', 1800)
+    }
+  })
+  els.btnCheatSpawnSupers?.addEventListener('click', () => {
+    const a = engine.cheatSpawnShip(9, 155, GAME_CONFIG.DANGER_LINE_Y + 140)
+    const b = engine.cheatSpawnShip(9, 265, GAME_CONFIG.DANGER_LINE_Y + 140)
+    if (a && b) {
+      sound.playUiClick()
+      persistCurrentRunNow()
+      if (els.cheatModal) els.cheatModal.hidden = true
+      showToast('🛸 已空投 2 艘大航，碰撞即可合成泰坦！', 2000)
+    }
+  })
+
   // 监听窗口尺寸变化以保持 HiDPI 清晰度
   window.addEventListener('resize', () => {
     renderer.resize()
@@ -2287,9 +2393,9 @@ function updateCarrierPanel() {
   for(const btn of carrierButtons){
     const strike = btn.dataset.carrier === 'strike'
     if (strike) {
-      $('strike-status').textContent = aim === 'strike' ? '定点击毁 · 请瞄准战列及以下的舰船'
-        : engine.strikeCharges ? `定点击毁 ×${engine.strikeCharges}/${maxStrike}`
-        : engine.maxTier < 8 ? '定点击毁 · 合成小旗舰解锁' : '定点击毁 · 已耗尽'
+      $('strike-status').textContent = aim === 'strike' ? '无畏炸弹 · 请点选目标舰船'
+        : engine.strikeCharges ? `无畏炸弹 ×${engine.strikeCharges}/${maxStrike}`
+        : engine.maxTier < 8 ? '无畏炸弹 · 合成小旗舰解锁' : '无畏炸弹 · 已耗尽'
     }
     const charges = strike ? engine.strikeCharges : count
     const cap = strike ? maxStrike : maxCarrier
