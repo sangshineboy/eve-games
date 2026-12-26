@@ -60,12 +60,12 @@ describe('11级舰船配置与 ISK 格式化', () => {
     }
   })
 
-  it('双档难度随机投放与冷却生效：简单版 Lv.1 起投 12s 冷却，中等版 Lv.0 太空舱起投 18s 冷却', () => {
+  it('双档难度随机投放与无冷却配置生效：简单版 Lv.1 起投，中等版 Lv.0 太空舱起投', () => {
     expect(DIFFICULTY_MODES.map((m) => m.id)).toEqual(['easy', 'normal'])
     expect(getDifficultyMode('easy').allowShake).toBe(true)
-    expect(getDifficultyMode('easy').shakeCooldownMs).toBe(12000)
+    expect(getDifficultyMode('easy').shakeCooldownMs).toBe(0)
     expect(getDifficultyMode('normal').allowShake).toBe(true)
-    expect(getDifficultyMode('normal').shakeCooldownMs).toBe(18000)
+    expect(getDifficultyMode('normal').shakeCooldownMs).toBe(0)
     // 无效或历史难度 ID 自动安全回退至中等版
     expect(getDifficultyMode('hard').id).toBe('normal')
 
@@ -549,14 +549,14 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine2.importSaveState(null)).toBe(false)
   })
 
-  it('末日武器·引力传输力场振荡器：简单/中等分别进入 12s/18s 冷却，虫洞随机移动常规船、旗舰免疫且豁免期不报警', () => {
+  it('末日武器·引力传输力场振荡器：取消冷却、虫洞随机移动常规船、旗舰免疫且豁免期不报警', () => {
     const normalEngine = new TitanDropEngine({ rng: () => 0.4, difficultyId: 'normal' })
     expect(normalEngine.shakeCharges).toBe(3)
     normalEngine.dropCurrentShip(200)
     expect(normalEngine.triggerShake()).toBe(true)
     expect(normalEngine.blackHole).toMatchObject({ x: GAME_CONFIG.WORLD_WIDTH / 2, y: GAME_CONFIG.WORLD_HEIGHT / 2 })
     expect(normalEngine.shakeCharges).toBe(2)
-    expect(normalEngine.shakeCooldownMs).toBe(18000)
+    expect(normalEngine.shakeCooldownMs).toBe(0)
 
     // 次数耗尽时即使冷却归零也无法再次触发
     normalEngine.shakeCharges = 0
@@ -626,17 +626,13 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     const alarmCalls = onDangerTick.mock.calls.filter(([info]) => info.status !== 'safe')
     expect(alarmCalls).toHaveLength(0)
 
-    // 冷却期内禁止连点
-    expect(easyEngine.triggerShake()).toBe(false)
-
-    // 豁免期结束后（再推进 1.5 秒），仍停留在警戒线上方的船恢复正常临界判定
+    // 无冷却，豁免期结束后仍停留在警戒线上方的船恢复正常临界判定
     for (let i = 0; i < 30; i++) easyEngine.step(50)
     expect(easyEngine.shakeGraceMs).toBe(0)
     expect(easyEngine.dangerStatus).toBe('breach')
 
-    // 移走越线船并推进至 12 秒冷却结束，可再次激活
+    // 移走越线船后无需等待冷却即可再次激活
     highShip.position.y = 520
-    for (let i = 0; i < 200; i++) easyEngine.step(50)
     expect(easyEngine.shakeCooldownMs).toBe(0)
     expect(easyEngine.triggerShake()).toBe(true)
   })
@@ -1349,4 +1345,46 @@ it('作弊模式可手动设置泰坦波次、同步产能跃升、补满技能�
   expect(restored.importSaveState(saved)).toBe(true)
   expect(restored.isCheatRun).toBe(true)
   expect(restored.getSummary().isCheatRun).toBe(true)
+})
+
+it('玻色力场与收割者支持连续发射（长枪固定单发），收割者连发自动往返横扫', () => {
+  // 1. 玻色 2 连发直接击毁满血小旗舰（600 HP = 300 × 2）
+  const bosonGame = new TitanDropEngine({ versionId: '2.0' })
+  const titanB = bosonGame.spawnShipBody(10, 210, 520)
+  titanB.isStatic = true
+  const cap = bosonGame.spawnShipBody(8, 210, 320)
+  cap.isStatic = true
+  bosonGame.lanceCharges = 3
+  expect(bosonGame.toggleLanceAiming(true, 'boson')).toBe(true)
+  expect(bosonGame.cycleLanceAimBurst()).toBe(2)
+  expect(bosonGame.fireDoomsdayWeapon('boson', 'amarr', -Math.PI / 2)).toBe(true)
+  expect(bosonGame.lanceCharges).toBe(1)
+  for (let i = 0; i < 160; i++) bosonGame.step(35)
+  expect(bosonGame.activeLance).toBeNull()
+  expect(bosonGame.shipBodies.has(cap.id)).toBe(false)
+
+  // 2. 收割者 2 连发往返横扫击毁满血巡洋舰（140 HP < 90 × 2）
+  const reaperGame = new TitanDropEngine({ versionId: '2.0' })
+  const titanR = reaperGame.spawnShipBody(10, 210, 520)
+  titanR.isStatic = true
+  const cruiser = reaperGame.spawnShipBody(5, 210, 300)
+  cruiser.isStatic = true
+  reaperGame.lanceCharges = 2
+  expect(reaperGame.toggleLanceAiming(true, 'reaper')).toBe(true)
+  expect(reaperGame.cycleLanceAimBurst()).toBe(2)
+  expect(reaperGame.fireDoomsdayWeapon('reaper', 'gallente', -Math.PI / 2)).toBe(true)
+  expect(reaperGame.lanceCharges).toBe(0)
+  for (let i = 0; i < 160; i++) reaperGame.step(35)
+  expect(reaperGame.activeLance).toBeNull()
+  expect(reaperGame.shipBodies.has(cruiser.id)).toBe(false)
+
+  // 3. 长枪不支持连发，始终固定消耗 1 发
+  const lanceGame = new TitanDropEngine({ versionId: '2.0' })
+  const titanL = lanceGame.spawnShipBody(10, 210, 520)
+  titanL.isStatic = true
+  lanceGame.lanceCharges = 3
+  expect(lanceGame.toggleLanceAiming(true, 'lance')).toBe(true)
+  expect(lanceGame.cycleLanceAimBurst()).toBe(1)
+  expect(lanceGame.fireDoomsdayWeapon('lance', 'amarr', -Math.PI / 2, 3)).toBe(true)
+  expect(lanceGame.lanceCharges).toBe(2)
 })

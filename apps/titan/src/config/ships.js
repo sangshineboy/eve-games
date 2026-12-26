@@ -39,8 +39,8 @@ export const GAME_CONFIG = {
   TIDI_MAX_TIME_SCALE: 0.92,
   /** TiDi 10% 时的物理时间流速（肉眼可见的缓慢子弹时间，同时保持 0.25s 冷却与即时瞄准不卡手感） */
   TIDI_MIN_TIME_SCALE: 0.32,
-  /** 引力震荡冷却时间（毫秒） */
-  SHAKE_COOLDOWN_MS: 12000,
+  /** 引力震荡冷却时间（毫秒，0 表示无冷却、仅受充能次数约束） */
+  SHAKE_COOLDOWN_MS: 0,
   /** 引力震荡期间的警戒线警报豁免与顶部力场封顶时长（毫秒） */
   SHAKE_GRACE_MS: 3200,
   /** 泰坦长枪末日武器充能时间（毫秒） */
@@ -487,11 +487,11 @@ export const DIFFICULTY_MODES = [
     id: 'easy',
     name: '简单版',
     shortName: '简单',
-    description: 'Lv.1 新手船起投 · 引力振荡器初始 5 次（12 秒冷却 · 合泰坦 +1）',
+    description: 'Lv.1 新手船起投 · 引力振荡器初始 5 次（无冷却 · 合泰坦 +1）',
     accent: '#34d399',
     allowShake: true,
     initialShakeCharges: 5,
-    shakeCooldownMs: 12000,
+    shakeCooldownMs: 0,
     minDropTier: 1,
     maxDropTier: 4,
     dropWeights: {
@@ -505,11 +505,11 @@ export const DIFFICULTY_MODES = [
     id: 'normal',
     name: '中等版',
     shortName: '中等',
-    description: 'Lv.0 太空舱起投 · 引力振荡器初始 3 次（18 秒冷却 · 合泰坦 +1）',
+    description: 'Lv.0 太空舱起投 · 引力振荡器初始 3 次（无冷却 · 合泰坦 +1）',
     accent: '#38bdf8',
     allowShake: true,
     initialShakeCharges: 3,
-    shakeCooldownMs: 18000,
+    shakeCooldownMs: 0,
     minDropTier: 0,
     maxDropTier: 4,
     dropWeights: {

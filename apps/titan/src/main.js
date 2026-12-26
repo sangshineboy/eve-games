@@ -1,4 +1,4 @@
-import { cycleSingleBurst, getStrikeSelection, maxSingleBurst, strikeCost, strikeTarget, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
+import { cycleBombBurst, cycleSingleBurst, getStrikeSelection, maxSingleBurst, strikeCost, strikeTarget, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -665,14 +665,14 @@ function syncHud(snapshot) {
     if (els.btnTitanMenu && els.titanMenuText) {
       const maxLance = GAME_CONFIG.MAX_LANCE_CHARGES
       if (snapshot.lanceActive) {
-        els.titanMenuText.textContent = '泰坦末日武器 · 发射中'
+        els.titanMenuText.textContent = '泰坦末日 · 发射中'
       } else if (!snapshot.lanceCharges) {
         els.titanMenuText.textContent =
-          snapshot.maxTier < 10 ? '泰坦末日武器 · 合成泰坦解锁' : '泰坦末日武器 · 已耗尽'
+          snapshot.maxTier < 10 ? '泰坦末日 · 需合泰坦' : '泰坦末日 · 已耗尽'
       } else if (!snapshot.hasTitanOnBoard) {
-        els.titanMenuText.textContent = `泰坦末日武器 ×${snapshot.lanceCharges}/${maxLance} · 需泰坦在场`
+        els.titanMenuText.textContent = `泰坦末日 ×${snapshot.lanceCharges}/${maxLance} 需泰坦`
       } else {
-        els.titanMenuText.textContent = `泰坦末日武器 ×${snapshot.lanceCharges}/${maxLance}`
+        els.titanMenuText.textContent = `泰坦末日 ×${snapshot.lanceCharges}/${maxLance}`
       }
       if (els.titanMenuCharges) {
         els.titanMenuCharges.textContent = `共享充能 ×${snapshot.lanceCharges}/${maxLance}`
@@ -1020,7 +1020,7 @@ function bindCanvasPointerControls() {
     btn.title =
       kind === 'strike'
         ? '无畏炸弹：每合成 1 艘小旗舰 +1 次（上限 10 次），点诱导召唤无畏进场集火秒杀，支持连续多选（常规船 1 次；旗舰满血小旗舰3/大航6/泰坦10次，按剩余血量百分比递减）'
-        : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，冷却 5 秒），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
+        : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，无冷却，可连投），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
     btn.onclick = () => {
       sound.unlock()
       if (engine.carrierAim?.kind === kind) engine.carrierAim = null
@@ -1028,6 +1028,7 @@ function bindCanvasPointerControls() {
     }
   }
   const confirm = /** @type {HTMLButtonElement} */ ($('confirm-fire'))
+  const burstToggle = /** @type {HTMLButtonElement | null} */ ($('burst-toggle'))
   const weapon = () => engine.carrierAim?.kind || (engine.isLanceAiming ? engine.lanceAimWeapon : '')
   let selected = false
   let target = null
@@ -1055,6 +1056,23 @@ function bindCanvasPointerControls() {
       $('weapon-confirm').hidden = !aiming
       els.shakeBar.classList.toggle('weapon-aim', aiming)
     }
+    const supportsLanceBurst =
+      aiming &&
+      engine.isLanceAiming &&
+      (kind === 'boson' || kind === 'reaper') &&
+      engine.lanceCharges > 1
+    const supportsBombBurst = aiming && kind === 'bomb' && engine.carrierCharges > 1
+    const supportsBurstToggle = supportsLanceBurst || supportsBombBurst
+    if (burstToggle) {
+      burstToggle.hidden = !supportsBurstToggle
+      if (supportsBurstToggle) {
+        const b = supportsBombBurst
+          ? Math.max(1, Math.min(engine.carrierCharges, engine.carrierAim?.burstCount || 1))
+          : Math.max(1, Math.min(engine.lanceCharges, engine.lanceAimBurst || 1))
+        burstToggle.textContent = `连发 ×${b}`
+        burstToggle.classList.toggle('is-multi', b > 1)
+      }
+    }
     if (aiming) {
       if (kind === 'strike') {
         const { bodies, totalCost } = getStrikeSelection(engine)
@@ -1065,6 +1083,7 @@ function bindCanvasPointerControls() {
             ? '无畏炸弹 · 可连续点选多艘舰船（常规 1 次 / 满血小旗舰3/大航6/泰坦10次）'
             : '无畏炸弹 · 可连续点选多艘常规船（再点取消）'
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        confirm.textContent = '确认发射'
         confirm.disabled = !selected || activePointerId !== null
       } else if (kind === 'single') {
         const lockedTarget =
@@ -1072,27 +1091,38 @@ function bindCanvasPointerControls() {
             ? engine.shipBodies.get(engine.carrierAim.targetId)
             : target
         let label = '单体末日 · 请瞄准旗舰（连续点击同一目标可叠加连射）'
+        let burstNum = 1
         if (selected && lockedTarget) {
           const maxBurst = maxSingleBurst(engine, lockedTarget)
-          const burst = Math.max(1, Math.min(maxBurst, engine.carrierAim?.burstCount || 1))
+          burstNum = Math.max(1, Math.min(maxBurst, engine.carrierAim?.burstCount || 1))
           label =
             maxBurst > 1
-              ? `单体末日 · 已锁定 ${burst} 发（再点目标叠加，最多 ${maxBurst} 发）`
+              ? `单体末日 · 已锁定 ${burstNum} 发（再点目标叠加，最多 ${maxBurst} 发）`
               : '单体末日 · 已锁定（1 发）'
         }
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        confirm.textContent = burstNum > 1 ? `发射 ×${burstNum}` : '确认发射'
         confirm.disabled = !selected || activePointerId !== null
+      } else if (kind === 'bomb') {
+        // 铁骑轰炸默认已落位中心投弹圈，无需强制移动即可直接确认发射，也支持拖动微调与连投
+        selected = true
+        const b = supportsBombBurst
+          ? Math.max(1, Math.min(engine.carrierCharges, engine.carrierAim?.burstCount || 1))
+          : 1
+        const label = '铁骑轰炸 · 可拖动调整或直接发射'
+        if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        confirm.textContent = b > 1 ? `发射 ×${b}` : '确认发射'
+        confirm.disabled = activePointerId !== null
       } else {
         const multiTitans = engine.isLanceAiming && engine.getTitansOnBoard().length >= 2
-        const aimPrompt =
-          kind === 'single'
-            ? ' · 请瞄准旗舰及以上的舰船'
-            : multiTitans
-              ? ' · 拖动瞄准，点另一艘泰坦切换发射位'
-              : ' · 请瞄准'
+        const aimPrompt = multiTitans
+          ? ' · 拖动瞄准，点另一艘泰坦切换发射位'
+          : ' · 请瞄准'
         const adjustedPrompt = multiTitans ? ' · 可微调或点其他泰坦切换' : ' · 可调整'
         const label = (weapons[kind]?.name || names[kind]) + (selected ? adjustedPrompt : aimPrompt)
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        const b = supportsBurstToggle ? Math.max(1, Math.min(engine.lanceCharges, engine.lanceAimBurst || 1)) : 1
+        confirm.textContent = b > 1 ? `发射 ×${b}` : '确认发射'
         confirm.disabled = !selected || activePointerId !== null
       }
     }
@@ -1107,6 +1137,20 @@ function bindCanvasPointerControls() {
     updateCarrierPanel()
   }
   $('cancel-fire').onclick = cancel
+  if (burstToggle) {
+    burstToggle.onclick = () => {
+      if (engine.carrierAim?.kind === 'bomb') {
+        sound.playUiClick()
+        cycleBombBurst(engine)
+        syncWeaponAim()
+        return
+      }
+      if (!engine.isLanceAiming) return
+      sound.playUiClick()
+      engine.cycleLanceAimBurst()
+      syncWeaponAim()
+    }
+  }
   const fire = () => {
     if (engine.isGameOver) return
     if (engine.isLanceAiming) {
@@ -1700,8 +1744,8 @@ function bindUiEvents() {
         desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次（上限 10 次，满仓请及时使用）。瞄准时可连续点选多艘舰船点亮诱导召唤无畏进场集火（再点取消）：常规船 1 次，旗舰按剩余血量百分比动态计算消耗（满血小旗舰3/大航6/泰坦10次，最低 1 次，不计分）。',
       },
       bomb: {
-        title: '铁骑轰炸 · 大航技能',
-        desc: '每合成 1 艘大航（Lv.9）充能 1 次（上限 4 次，冷却 5 秒），无需母舰在场。6 枚导弹秒杀范围内 Lv.0～5 巡洋及以下，对 Lv.6 战巡与 Lv.7 战列造成 150 点重创打残，旗舰免疫。',
+        title: '铁骑轰炸 · 大航技能（无冷却可连投）',
+        desc: '每合成 1 艘大航（Lv.9）充能 1 次（上限 4 次，无冷却），无需母舰在场且支持连续投弹。每波 6 枚导弹秒杀范围内 Lv.0～5 巡洋及以下，对 Lv.6 战巡与 Lv.7 战列造成 150 点重创打残，旗舰免疫。',
       },
       gtfo: {
         title: '引力传输力场振荡器',
@@ -1720,12 +1764,12 @@ function bindUiEvents() {
         desc: '以泰坦为圆心发射直线高能光束，一发秒杀弹道内所有常规船（Lv.0～7，300 伤），对旗舰伤害较低（150 伤）。',
       },
       boson: {
-        title: '玻色力场发生器 · 扇形反旗舰',
-        desc: '释放 50° 时空扭曲扇形波前：满血小旗舰需 2 发（300 伤）、大航需 4 发（225 伤）、泰坦需 8 发（175 伤），对常规小船伤害极低（35 伤）。',
+        title: '玻色力场发生器 · 扇形反旗舰（可连发）',
+        desc: '释放 50° 时空扭曲扇形波前：满血小旗舰需 2 发（300 伤）、大航需 4 发（225 伤）、泰坦需 8 发（175 伤），对常规小船伤害极低（35 伤）；瞄准时可切换连发一次齐射。',
       },
       reaper: {
-        title: `${reaperLabel} · 扇形横扫清场`,
-        desc: '100° 扇形光束从一端横扫至另一端，造成 90 点伤害，专用于批量清理成片小船（Lv.0～3）。',
+        title: `${reaperLabel} · 扇形横扫清场（可连发）`,
+        desc: '100° 扇形光束从一端横扫至另一端，造成 90 点伤害，专用于批量清理成片小船（Lv.0～3）；瞄准时可切换连发实现往返连续收割。',
       },
     }
     return map[skillKey] || null
@@ -2415,15 +2459,15 @@ function updateCarrierPanel() {
   let status = `铁骑轰炸 ×${count}/${maxCarrier}`
   if (aim === 'bomb') status += ' · 瞄准中'
   else if (busy === 'bomb') status += ' · 出击中'
-  else if (!count) status = engine.maxTier < 9 ? '铁骑轰炸 · 合成大航解锁' : '铁骑轰炸 · 已耗尽'
-  else if (cd) status += ' · 冷却 ' + cd + 's'
+  else if (!count) status = engine.maxTier < 9 ? '铁骑轰炸 · 需大航' : '铁骑轰炸 · 已耗尽'
+  else if (cd) status += ' · ' + cd + 's'
   $('carrier-status').textContent = status
   for(const btn of carrierButtons){
     const strike = btn.dataset.carrier === 'strike'
     if (strike) {
-      $('strike-status').textContent = aim === 'strike' ? '无畏炸弹 · 请点选目标舰船'
+      $('strike-status').textContent = aim === 'strike' ? '无畏炸弹 · 请点选目标'
         : engine.strikeCharges ? `无畏炸弹 ×${engine.strikeCharges}/${maxStrike}`
-        : engine.maxTier < 8 ? '无畏炸弹 · 合成小旗舰解锁' : '无畏炸弹 · 已耗尽'
+        : engine.maxTier < 8 ? '无畏炸弹 · 需小旗舰' : '无畏炸弹 · 已耗尽'
     }
     const charges = strike ? engine.strikeCharges : count
     const cap = strike ? maxStrike : maxCarrier

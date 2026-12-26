@@ -189,6 +189,8 @@ export class TitanDropEngine {
     /** @type {'lance' | 'boson' | 'reaper'} */
     this.lanceAimWeapon = 'lance'
     this.lanceAimAngle = -Math.PI / 2
+    /** 玻色 / 收割者连发瞄准次数（长枪固定为 1） */
+    this.lanceAimBurst = 1
     /** @type {{ weaponType: 'lance' | 'boson' | 'reaper', phase: 'charging' | 'firing' | 'fading', elapsedMs: number, originBodyId: number, x: number, y: number, angle: number, sweepStartAngle?: number, sweepEndAngle?: number, currentAngle?: number, hitBodyIds?: Set<number>, factionId: string, hitCount: number, damagedCount: number, scoreGain: number, fired: boolean } | null} */
     this.activeLance = null
     this.lanceGraceMs = 0
@@ -652,7 +654,7 @@ export class TitanDropEngine {
     this.breachingBodyIds.clear()
     this._evaluateDangerAndTiDi(0)
     this.shakeCharges = Math.max(0, this.shakeCharges - 1)
-    this.shakeCooldownMs = diffMode.shakeCooldownMs || GAME_CONFIG.SHAKE_COOLDOWN_MS
+    this.shakeCooldownMs = 0
     this._lastMotionAtMs = this.elapsedMs
     this.shakeCount += 1
 
@@ -793,10 +795,35 @@ export class TitanDropEngine {
       return false
     }
     this.lanceAimWeapon = nextWeapon
+    this.lanceAimBurst = 1
     this.isLanceAiming = true
     this.isAiming = false
     this._emitStateChange()
     return true
+  }
+
+  /** 玻色与收割者支持连发切换（1..剩余充能），长枪固定为 1 */
+  cycleLanceAimBurst() {
+    if (this.lanceAimWeapon !== 'boson' && this.lanceAimWeapon !== 'reaper') {
+      this.lanceAimBurst = 1
+      return 1
+    }
+    const maxBurst = Math.max(1, this.lanceCharges)
+    this.lanceAimBurst = this.lanceAimBurst >= maxBurst ? 1 : this.lanceAimBurst + 1
+    this._emitStateChange()
+    return this.lanceAimBurst
+  }
+
+  /** 设置玻色 / 收割者连发次数 */
+  setLanceAimBurst(count) {
+    if (this.lanceAimWeapon !== 'boson' && this.lanceAimWeapon !== 'reaper') {
+      this.lanceAimBurst = 1
+      return 1
+    }
+    const maxBurst = Math.max(1, this.lanceCharges)
+    this.lanceAimBurst = Math.max(1, Math.min(maxBurst, Math.floor(Number(count) || 1)))
+    this._emitStateChange()
+    return this.lanceAimBurst
   }
 
   /** 根据画布世界坐标更新末日武器瞄准方向（以泰坦圆心为原点） */
@@ -812,12 +839,14 @@ export class TitanDropEngine {
 
   /**
    * 以场上泰坦为圆心启动末日武器（'lance' 长枪 / 'boson' 玻色 / 'reaper' 扫射末日）
+   * - 玻色与收割者支持连续发射（burstCount，上限为当前剩余末日充能），长枪固定单发
    * @param {'lance' | 'boson' | 'reaper'} [weaponType='lance']
    * @param {string} [factionId='classic']
    * @param {number} [overrideAngle]
+   * @param {number} [burstCount]
    * @returns {boolean}
    */
-  fireDoomsdayWeapon(weaponType = 'lance', factionId = 'classic', overrideAngle) {
+  fireDoomsdayWeapon(weaponType = 'lance', factionId = 'classic', overrideAngle, burstCount) {
     const verCfg = getGameVersion(this.versionId)
     if (
       !verCfg.features.enableTitanWeapons ||
@@ -836,11 +865,15 @@ export class TitanDropEngine {
       typeof overrideAngle === 'number' && Number.isFinite(overrideAngle)
         ? overrideAngle
         : this.lanceAimAngle
+    const allowBurst = type === 'boson' || type === 'reaper'
+    const requestedBurst = allowBurst ? (burstCount ?? this.lanceAimBurst ?? 1) : 1
+    const shots = Math.max(1, Math.min(this.lanceCharges, Math.floor(Number(requestedBurst) || 1)))
 
-    this.lanceCharges -= 1
+    this.lanceCharges -= shots
     this.isLanceAiming = false
     this.lanceAimWeapon = type
     this.lanceAimAngle = angle
+    this.lanceAimBurst = 1
 
     const sweepStartAngle = angle - GAME_CONFIG.REAPER_HALF_ANGLE
     const sweepEndAngle = angle + GAME_CONFIG.REAPER_HALF_ANGLE
@@ -862,6 +895,7 @@ export class TitanDropEngine {
       damagedCount: 0,
       scoreGain: 0,
       fired: false,
+      remainingBurst: shots - 1,
     }
 
     const chargeMs =
@@ -883,8 +917,8 @@ export class TitanDropEngine {
           ? GAME_CONFIG.REAPER_FADE_MS
           : GAME_CONFIG.LANCE_FADE_MS
 
-    // 末日武器充能 + 齐射期间免触发警戒线报警
-    this.lanceGraceMs = chargeMs + fireMs + fadeMs + 600
+    // 末日武器充能 + 齐射期间免触发警戒线报警（连发自动顺延豁免期）
+    this.lanceGraceMs = (chargeMs + fireMs + fadeMs) * shots + 600
     this.dangerStatus = 'safe'
     this.dangerElapsedMs = 0
     this.breachingBodyIds.clear()
@@ -1081,7 +1115,7 @@ export class TitanDropEngine {
     }
 
     if (lance.elapsedMs < totalMs) {
-      if (isReaper && lance.currentAngle < lance.sweepEndAngle) {
+      if (isReaper && Math.abs(lance.currentAngle - lance.sweepEndAngle) > 1e-4) {
         this._executeReaperBeamTick(lance, cfg, lance.currentAngle, lance.sweepEndAngle)
         lance.currentAngle = lance.sweepEndAngle
       }
@@ -1089,10 +1123,44 @@ export class TitanDropEngine {
       return
     }
 
-    this.activeLance = null
     if (isReaper) this._resolveReaper(lance, cfg)
     else this._executeLanceSweep(lance, cfg)
     if (lance.hitCount) this.callbacks.onWeaponKill?.()
+
+    // 若玻色或收割者设置了连发，立即无缝衔接下一发（收割者交替往返横扫）
+    if ((lance.remainingBurst || 0) > 0) {
+      const nextOrigin = this.shipBodies.get(lance.originBodyId) || this.findLanceOriginTitan()
+      const nextStart = isReaper ? lance.sweepEndAngle : lance.sweepStartAngle
+      const nextEnd = isReaper ? lance.sweepStartAngle : lance.sweepEndAngle
+      this.activeLance = {
+        weaponType: lance.weaponType,
+        phase: 'charging',
+        elapsedMs: 0,
+        originBodyId: nextOrigin ? nextOrigin.id : lance.originBodyId,
+        x: nextOrigin ? nextOrigin.position.x : lance.x,
+        y: nextOrigin ? nextOrigin.position.y : lance.y,
+        angle: lance.angle,
+        sweepStartAngle: nextStart,
+        sweepEndAngle: nextEnd,
+        currentAngle: nextStart,
+        hitBodyIds: new Set(),
+        factionId: lance.factionId,
+        hitCount: 0,
+        damagedCount: 0,
+        scoreGain: 0,
+        fired: false,
+        remainingBurst: lance.remainingBurst - 1,
+      }
+      this.callbacks.onLanceCharge?.({
+        weaponType: lance.weaponType,
+        factionId: lance.factionId,
+        lanceCharges: this.lanceCharges,
+      })
+      this._emitStateChange()
+      return
+    }
+
+    this.activeLance = null
     if (isReaper) this._emitStateChange()
     this.callbacks.onWeaponResolved?.()
   }
@@ -2486,11 +2554,7 @@ export class TitanDropEngine {
 
     this.maxTier = highestTier
     this.cooldownRemainingMs = 0
-    const maxShakeCd = diffMode.shakeCooldownMs || GAME_CONFIG.SHAKE_COOLDOWN_MS
-    this.shakeCooldownMs = Math.max(
-      0,
-      Math.min(maxShakeCd, Math.round(Number(state.shakeCooldownMs) || 0))
-    )
+    this.shakeCooldownMs = 0
     if (typeof state.shakeCharges === 'number' && Number.isFinite(state.shakeCharges)) {
       this.shakeCharges = Math.min(
         GAME_CONFIG.MAX_SHAKE_CHARGES,

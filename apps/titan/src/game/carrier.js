@@ -67,10 +67,24 @@ export function aimCarrier(game, kind, x, y) {
     game.carrierAim = { kind, x, y, selectedIds: prevIds, multi }
     return true
   }
-  if (!game.carrierCharges || game.carrierCooldown) return false
-  game.carrierAim = {kind, x: Math.max(0, Math.min(GAME_CONFIG.WORLD_WIDTH,x)),
-    y: Math.max(0, Math.min(GAME_CONFIG.WORLD_HEIGHT,y))}
+  if (!game.carrierCharges) return false
+  const prevBurst = game.carrierAim?.kind === 'bomb' ? game.carrierAim.burstCount ?? 1 : 1
+  game.carrierAim = {
+    kind,
+    x: Math.max(0, Math.min(GAME_CONFIG.WORLD_WIDTH, x)),
+    y: Math.max(0, Math.min(GAME_CONFIG.WORLD_HEIGHT, y)),
+    burstCount: Math.max(1, Math.min(game.carrierCharges, prevBurst)),
+  }
   return true
+}
+
+/** 切换铁骑轰炸连投波次（1..剩余充能循环） */
+export function cycleBombBurst(game) {
+  const aim = game.carrierAim
+  if (!aim || aim.kind !== 'bomb') return 1
+  const maxBurst = Math.max(1, game.carrierCharges || 1)
+  aim.burstCount = (aim.burstCount || 1) >= maxBurst ? 1 : (aim.burstCount || 1) + 1
+  return aim.burstCount
 }
 
 /** 获取当前多选定点击毁已选中的有效舰船列表与总消耗次数 */
@@ -263,10 +277,20 @@ export function fireCarrier(game, factionId = 'classic') {
     x: GAME_CONFIG.WORLD_WIDTH / 2,
     y: GAME_CONFIG.WORLD_HEIGHT + 28,
   }
-  game.carrierAction = {...aim, origin:{...launchOrigin}, elapsed:0, launches:0, impacts:0}
+  const shots = Math.max(1, Math.min(game.carrierCharges, Math.floor(Number(aim.burstCount) || 1)))
+  game.carrierAction = {
+    kind: aim.kind,
+    x: aim.x,
+    y: aim.y,
+    origin: { ...launchOrigin },
+    elapsed: 0,
+    launches: 0,
+    impacts: 0,
+    remainingBurst: shots - 1,
+  }
   game.carrierAim = null
-  game.carrierCooldown = 5000
-  game.carrierCharges--
+  game.carrierCooldown = 0
+  game.carrierCharges -= shots
   game._emitStateChange()
   return true
 }
@@ -320,6 +344,17 @@ export function tickCarrier(game,dt) {
     }
   }
   if (a.elapsed >= weapons[a.kind].duration) {
+    if ((a.remainingBurst || 0) > 0) {
+      const nextOrigin = carrierOrigin(game)?.position || a.origin
+      a.origin = { ...nextOrigin }
+      a.elapsed = 0
+      a.launches = 0
+      a.impacts = 0
+      a.damaged = new Set()
+      a.remainingBurst -= 1
+      game._emitStateChange()
+      return
+    }
     game.carrierAction = null
     game._emitStateChange()
   }

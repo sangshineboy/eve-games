@@ -2665,10 +2665,21 @@ html[data-theme='light'] .record-poster-btn {
 }
 
 #carrier-panel:not([hidden]) {
-  display: flex;
-  gap: 5px;
-  justify-content: center;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+#carrier-panel .lance-btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px 0 6px;
+}
+#carrier-panel .lance-btn > span:not(.lance-btn__icon-wrap) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #carrier-panel .lance-btn[hidden] { display: none; }
 #carrier-panel [data-carrier="strike"] { --lance-outer: #0891b2; }
@@ -2678,17 +2689,39 @@ html[data-theme='light'] .record-poster-btn {
 #shake-bar:not([hidden]):not(.weapon-aim) {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
 }
 .weapon-row--bottom {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 6px;
   width: 100%;
+}
+.weapon-row--bottom .weapon-slot {
+  min-width: 0;
+  width: 100%;
+}
+.weapon-row--bottom .shake-btn,
+.weapon-row--bottom .titan-menu-trigger {
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px 0 6px;
+}
+.weapon-row--bottom #shake-btn-text,
+.weapon-row--bottom #titan-menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.weapon-row--bottom .shake-btn__icon-wrap,
+.weapon-row--bottom .lance-btn__icon-wrap,
+.weapon-row--bottom .titan-menu-caret,
+#carrier-panel .lance-btn__icon-wrap {
+  flex-shrink: 0;
 }
 .weapon-slot[hidden] { display: none; }
 .titan-dropdown {
@@ -2871,5 +2904,18 @@ html[data-theme='light'] .skill-tooltip__title {
   white-space: nowrap;
   touch-action: manipulation;
 }
-#weapon-confirm #confirm-fire { background: #fbbf24; color: #171306; border-color: #fbbf24; }
+#weapon-confirm #burst-toggle {
+  flex-shrink: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #bae6fd;
+  background: rgba(12, 34, 58, 0.9);
+}
+#weapon-confirm #burst-toggle.is-multi {
+  border-color: #facc15;
+  color: #fef08a;
+  background: rgba(66, 42, 6, 0.92);
+}
+#weapon-confirm #confirm-fire { background: #fbbf24; color: #171306; border-color: #fbbf24; flex-shrink: 0; }
 #weapon-confirm #confirm-fire:disabled { cursor: not-allowed; filter: grayscale(1); opacity: .55; }

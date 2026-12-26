@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TitanDropEngine } from '../src/game/engine.js'
-import { aimCarrier, cycleSingleBurst, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
+import { aimCarrier, cycleBombBurst, cycleSingleBurst, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
 
 function setup() {
   const game = new TitanDropEngine({ versionId: '2.0' })
@@ -58,8 +58,7 @@ describe('超级航母武器', () => {
     expect(launched).toEqual([0, 1, 2, 3, 4, 5])
     expect(resumed.score).toBe(0)
     expect(resumed.carrierCharges).toBe(1)
-    expect(aimCarrier(resumed,'bomb',210,200)).toBe(false)
-    tickCarrier(resumed,2900)
+    expect(resumed.carrierCooldown).toBe(0)
     expect(aimCarrier(resumed,'bomb',210,200)).toBe(true)
   })
 
@@ -444,4 +443,24 @@ it('场上仅有 1 艘泰坦时禁止对自己发射单体末日且不扣充能'
   expect(game.lanceCharges).toBe(2)
   expect(game.singleShots).toHaveLength(0)
   expect(game.shipBodies.has(onlyTitan.id)).toBe(true)
+})
+
+it('铁骑轰炸取消冷却并支持连续多波投弹（2 连投共 300 伤直接击毁满血战列舰）', () => {
+  const game = setup()
+  game.carrierCharges = 3
+  const bs = game.spawnShipBody(7, 210, 350)
+  bs.isStatic = true
+
+  expect(aimCarrier(game, 'bomb', 210, 350)).toBe(true)
+  expect(cycleBombBurst(game)).toBe(2)
+  expect(fireCarrier(game)).toBe(true)
+  expect(game.carrierCooldown).toBe(0)
+  expect(game.carrierCharges).toBe(1)
+
+  // 推进 4.2 秒覆盖两波轰炸（每波 2 秒），满血战列舰（240 HP）吃两波 300 伤直接击毁
+  for (let i = 0; i < 84; i++) game.step(50)
+  expect(game.carrierAction).toBeNull()
+  expect(game.shipBodies.has(bs.id)).toBe(false)
+  // 无冷却，剩余 1 次充能可立刻再次瞄准投弹
+  expect(aimCarrier(game, 'bomb', 210, 350)).toBe(true)
 })
