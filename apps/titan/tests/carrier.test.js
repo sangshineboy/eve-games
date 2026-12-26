@@ -464,3 +464,56 @@ it('铁骑轰炸取消冷却并支持连续多波投弹（2 连投共 300 伤直
   // 无冷却，剩余 1 次充能可立刻再次瞄准投弹
   expect(aimCarrier(game, 'bomb', 210, 350)).toBe(true)
 })
+
+it.each([100, 1000])('单体四连发经过 %i ms 续盘只结算剩余弹药', elapsed => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  game.dropCount = 2
+  game.lanceCharges = 4
+  game.spawnShipBody(10, 100, 520)
+  const target = game.spawnShipBody(10, 310, 520)
+  aimCarrier(game, 'single', 310, 520)
+  for (let i = 0; i < 4; i++) cycleSingleBurst(game, target)
+  expect(fireCarrier(game, 'amarr')).toBe(true)
+  for (let i = 0; i < elapsed; i += 50) game.step(50)
+  const saved = JSON.parse(JSON.stringify(game.exportSaveState()))
+  const restored = new TitanDropEngine()
+  expect(restored.importSaveState(saved)).toBe(true)
+  expect(restored.singleShots.map(s => s.age)).toEqual(game.singleShots.map(s => s.age))
+  expect(restored.singleShots.length).toBe(elapsed === 100 ? 4 : 3)
+  expect(restored.lanceCharges).toBe(0)
+  const victim = restored.shipBodies.get(restored.singleShots[0].targetId)
+  expect(victim.plugin.hp).toBe(elapsed === 100 ? 1400 : 1050)
+  for (let t = elapsed; t < 1500; t += 50) restored.step(50)
+  expect(victim.plugin.hp).toBe(350)
+  for (let i = 0; i < 3; i++) restored.step(50)
+  expect(restored.shipBodies.has(victim.id)).toBe(false)
+  expect(restored.singleShots).toHaveLength(0)
+
+  const legacy = new TitanDropEngine()
+  expect(legacy.importSaveState({ ...saved, singleShot: saved.singleShots[0], singleShots: undefined })).toBe(true)
+  expect(legacy.singleShots).toHaveLength(1)
+})
+
+it('黑洞中进入瞄准再取消和续盘均不会提前释放振荡器，结束后通知按钮恢复', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  game.spawnShipBody(3, 210, 510)
+  game.dropCount = 1
+  game.carrierCharges = 1
+  expect(game.triggerShake()).toBe(true)
+  expect(aimCarrier(game, 'bomb', 210, 510)).toBe(true)
+  game.step(50)
+  game.carrierAim = null
+  expect(game.blackHole.hidden).toBe(true)
+  expect(game.triggerShake()).toBe(false)
+  const onStateChange = vi.fn()
+  const restored = new TitanDropEngine({ onStateChange })
+  expect(restored.importSaveState(game.exportSaveState())).toBe(true)
+  for (const current of [game, restored]) {
+    for (let i = 0; i < 64; i++) current.step(50)
+    expect(current.triggerShake()).toBe(false)
+    current.step(50)
+    expect(current.getSnapshot()).toMatchObject({ shakeActive: false, shakeReady: true })
+  }
+  expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ shakeActive: false, shakeReady: true }))
+  expect(restored.triggerShake()).toBe(true)
+})

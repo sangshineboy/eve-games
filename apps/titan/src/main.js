@@ -631,7 +631,10 @@ function syncHud(snapshot) {
       const charges = snapshot.shakeCharges ?? 0
       els.btnShake.dataset.state = !charges ? '已耗尽' : cdSec ? cdSec + 's' : '×' + charges
       const maxShake = GAME_CONFIG.MAX_SHAKE_CHARGES
-      if (charges <= 0) {
+      if (snapshot.shakeActive) {
+        els.shakeBtnText.textContent = '引力传输力场振荡器 · 传输中'
+        els.btnShake.disabled = true
+      } else if (charges <= 0) {
         els.shakeBtnText.textContent = '引力传输力场振荡器 · 已耗尽'
         els.btnShake.disabled = true
       } else if (cdSec > 0) {
@@ -827,6 +830,7 @@ function openKillmailModal(summary) {
 }
 
 function closeAllModals() {
+  resetReviveShareFlow()
   els.kmModal.hidden = true
   els.posterModal.hidden = true
   els.guideModal.hidden = true
@@ -1395,7 +1399,9 @@ function performGravityShake() {
   const ok = engine.triggerShake()
   if (!ok) {
     const snap = engine.getSnapshot()
-    if (snap.allowShake && snap.shakeCharges <= 0) {
+    if (snap.allowShake && snap.shakeActive) {
+      showToast('⚡ 引力传输进行中，请等待本轮传输动画完成', 1400)
+    } else if (snap.allowShake && snap.shakeCharges <= 0) {
       showToast('⚡ 引力传输力场振荡器次数已耗尽，合出泰坦可补充 +1 次！', 2000)
     } else if (snap.allowShake && snap.shakeCooldownMs > 0) {
       const sec = Math.ceil(snap.shakeCooldownMs / 1000)
@@ -1597,6 +1603,7 @@ function bindUiEvents() {
   els.btnRestart.addEventListener('click', restartGame)
   els.btnPlayAgain.addEventListener('click', restartGame)
   $('km-modal-close').addEventListener('click', () => {
+    resetReviveShareFlow()
     els.kmModal.hidden = true
     els.btnRestart.focus({ preventScroll: true })
   })
@@ -2034,7 +2041,8 @@ function bindUiEvents() {
   let reviveTimerId = null
   let reviveVisHandler = null
 
-  resetReviveShareFlow = () => {
+  let reviveAttempt = 0
+  function clearReviveWait() {
     if (reviveTimerId) {
       clearInterval(reviveTimerId)
       reviveTimerId = null
@@ -2043,6 +2051,11 @@ function bindUiEvents() {
       document.removeEventListener('visibilitychange', reviveVisHandler)
       reviveVisHandler = null
     }
+  }
+
+  resetReviveShareFlow = () => {
+    reviveAttempt++
+    clearReviveWait()
     reviveFlowStage = 'idle'
     reviveFlowRunId = ''
     if (els.btnShareRevive) {
@@ -2053,18 +2066,7 @@ function bindUiEvents() {
   }
 
   function unlockReviveReady(runId, toastMsg) {
-    if (!lastSummary || lastSummary.runId !== runId || engine.runId !== runId || !engine.isGameOver) {
-      resetReviveShareFlow()
-      return
-    }
-    if (reviveTimerId) {
-      clearInterval(reviveTimerId)
-      reviveTimerId = null
-    }
-    if (reviveVisHandler) {
-      document.removeEventListener('visibilitychange', reviveVisHandler)
-      reviveVisHandler = null
-    }
+    clearReviveWait()
     reviveFlowStage = 'ready'
     reviveFlowRunId = runId
     if (els.btnShareRevive) {
@@ -2076,7 +2078,8 @@ function bindUiEvents() {
   }
 
   els.btnShareRevive?.addEventListener('click', async () => {
-    if (!lastSummary || engine.reviveUsed || engine.fleetFull) return
+    if (!lastSummary || els.kmModal.hidden || !engine.isGameOver ||
+        lastSummary.runId !== engine.runId || engine.reviveUsed || engine.fleetFull) return
     const button = els.btnShareRevive
     if (button.disabled) return
     sound.playUiClick()
@@ -2094,6 +2097,10 @@ function bindUiEvents() {
 
     const summary = lastSummary
     const runId = summary.runId
+    // 关闭或重开后，旧分享面板和剪贴板的异步结果不能操作新一局。
+    const attempt = ++reviveAttempt
+    const isCurrent = () => attempt === reviveAttempt && reviveFlowStage === 'verifying' &&
+      summary === lastSummary && runId === engine.runId && engine.isGameOver && !els.kmModal.hidden
     const shareUrl = buildChallengeUrl(summary)
     const shareText = buildShareText({
       titanCount: summary.titanCount,
@@ -2116,13 +2123,11 @@ function bindUiEvents() {
       button.textContent = '📤 正在唤起分享面板...'
       try {
         await navigator.share({ title: '《合成大泰坦》战报挑战', text: shareText })
-        if (summary !== lastSummary || runId !== engine.runId || !engine.isGameOver) {
-          resetReviveShareFlow()
-          return
-        }
+        if (!isCurrent()) return
         unlockReviveReady(runId, '✅ 分享完成！点击下方按钮立即复活继续战斗')
         return
       } catch (err) {
+        if (!isCurrent()) return
         if (err && err.name === 'AbortError') {
           resetReviveShareFlow()
           showToast('已取消分享，完成分享给好友即可解锁复活（机会已保留）', 2600)
@@ -2134,10 +2139,7 @@ function bindUiEvents() {
 
     // 桌面端或系统分享不可用：复制战报口令 → 等待玩家去 QQ/微信 粘贴（切出切回即秒过，或 4s 倒计时校验）
     const copied = await copyToClipboard(shareText)
-    if (summary !== lastSummary || runId !== engine.runId || !engine.isGameOver) {
-      resetReviveShareFlow()
-      return
-    }
+    if (!isCurrent()) return
     if (!copied) {
       resetReviveShareFlow()
       showToast('复制失败，请允许访问剪贴板后重试。复活机会已保留', 3200)
@@ -2146,6 +2148,7 @@ function bindUiEvents() {
 
     let leftOut = false
     reviveVisHandler = () => {
+      if (!isCurrent()) return
       if (document.hidden) {
         leftOut = true
       } else if (leftOut && reviveFlowStage === 'verifying') {
@@ -2159,10 +2162,7 @@ function bindUiEvents() {
     showToast('📋 战报挑战已复制！请先粘贴发给 QQ / 微信好友或群聊', 3200)
 
     reviveTimerId = setInterval(() => {
-      if (summary !== lastSummary || runId !== engine.runId || !engine.isGameOver) {
-        resetReviveShareFlow()
-        return
-      }
+      if (!isCurrent()) return
       remaining -= 1
       if (remaining <= 0) {
         unlockReviveReady(runId, '✅ 分享已确认！点击按钮立即复活继续战斗')

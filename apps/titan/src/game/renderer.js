@@ -394,7 +394,7 @@ export class GameRenderer {
     const titanPulse = 0.5 + 0.5 * Math.sin(nowMs * 0.006)
 
     const factionId = getActiveFactionId()
-    const hole = engine.blackHole
+    const hole = engine.blackHole?.hidden ? null : engine.blackHole
     if (hole && hole.life < hole.maxLife * 0.52) {
       for (const ship of hole.arrivals) {
         const pose = vortexPose(hole, ship.position, ship.angle, ship.id, true)
@@ -1261,7 +1261,7 @@ export class GameRenderer {
       ctx.restore()
     }
 
-    drawBlackHole(ctx, engine.blackHole)
+    if (!engine.blackHole?.hidden) drawBlackHole(ctx, engine.blackHole)
 
     // 1.5 双泰坦融合超载大爆炸（3 阶段电影级超新星）
     if (engine.titanFusions && engine.titanFusions.length > 0) {

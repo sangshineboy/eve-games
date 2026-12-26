@@ -626,14 +626,21 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     const alarmCalls = onDangerTick.mock.calls.filter(([info]) => info.status !== 'safe')
     expect(alarmCalls).toHaveLength(0)
 
-    // 无冷却，豁免期结束后仍停留在警戒线上方的船恢复正常临界判定
+    // 黑洞传输动画未放完前禁止重复触发
+    expect(easyEngine.getSnapshot().shakeActive).toBe(true)
+    expect(easyEngine.getSnapshot().shakeReady).toBe(false)
+    expect(easyEngine.triggerShake()).toBe(false)
+
+    // 豁免期及黑洞动画结束后（再推进 1.5 秒，总计 3.7 秒 > 3.3 秒动画时长），恢复临界判定并可再次触发
     for (let i = 0; i < 30; i++) easyEngine.step(50)
     expect(easyEngine.shakeGraceMs).toBe(0)
+    expect(easyEngine.blackHole).toBeNull()
     expect(easyEngine.dangerStatus).toBe('breach')
 
     // 移走越线船后无需等待冷却即可再次激活
     highShip.position.y = 520
     expect(easyEngine.shakeCooldownMs).toBe(0)
+    expect(easyEngine.getSnapshot().shakeReady).toBe(true)
     expect(easyEngine.triggerShake()).toBe(true)
   })
 })
@@ -1378,8 +1385,12 @@ it('玻色力场与收割者支持连续发射（长枪固定单发），收割�
   expect(reaperGame.activeLance).toBeNull()
   expect(reaperGame.shipBodies.has(cruiser.id)).toBe(false)
 
-  // 3. 长枪不支持连发，始终固定消耗 1 发
-  const lanceGame = new TitanDropEngine({ versionId: '2.0' })
+  // 3. 长枪不支持连发，始终固定消耗 1 发，且动画结束必须推送 lanceActive: false 解锁按钮
+  const lanceStates = []
+  const lanceGame = new TitanDropEngine({
+    versionId: '2.0',
+    onStateChange: (snap) => lanceStates.push(snap.lanceActive),
+  })
   const titanL = lanceGame.spawnShipBody(10, 210, 520)
   titanL.isStatic = true
   lanceGame.lanceCharges = 3
@@ -1387,4 +1398,47 @@ it('玻色力场与收割者支持连续发射（长枪固定单发），收割�
   expect(lanceGame.cycleLanceAimBurst()).toBe(1)
   expect(lanceGame.fireDoomsdayWeapon('lance', 'amarr', -Math.PI / 2, 3)).toBe(true)
   expect(lanceGame.lanceCharges).toBe(2)
+  for (let i = 0; i < 80; i++) lanceGame.step(35)
+  expect(lanceGame.activeLance).toBeNull()
+  expect(lanceStates.at(-1)).toBe(false)
+})
+
+it.each(['boson', 'reaper'])('%s 四连发跨波次续盘保留剩余警戒豁免', type => {
+  let game = new TitanDropEngine({ versionId: '2.0' })
+  game.spawnShipBody(10, 210, 520)
+  game.dropCount = 1
+  game.lanceCharges = 4
+  game.toggleLanceAiming(true, type)
+  for (let i = 0; i < 3; i++) game.cycleLanceAimBurst()
+  expect(game.fireDoomsdayWeapon(type, 'amarr', -Math.PI / 2)).toBe(true)
+  for (const frames of [2, 46]) {
+    for (let i = 0; i < frames; i++) game.step(50)
+    const restored = new TitanDropEngine()
+    expect(restored.importSaveState(JSON.parse(JSON.stringify(game.exportSaveState())))).toBe(true)
+    expect(game.lanceGraceMs).toBeGreaterThan(3500)
+    expect(restored.lanceGraceMs).toBe(game.lanceGraceMs)
+    expect(restored.activeLance.remainingBurst).toBe(game.activeLance.remainingBurst)
+    expect(restored.lanceCharges).toBe(0)
+    game = restored
+  }
+  for (let i = 0; i < 150; i++) game.step(50)
+  expect(game.activeLance).toBeNull()
+  expect(game.lanceGraceMs).toBe(0)
+})
+
+it('产能跃升缩放静止舰船后唤醒不会恢复旧惯量', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  const body = game.spawnShipBody(5, 210, 400)
+  for (let i = 0; i < 120; i++) game.step(50)
+  expect(body.inertia).toBe(Infinity)
+  const before = body.plugin.restInertia
+  game.titanCount = 100
+  game._syncBoardShipRadii()
+  const scaled = body.inertia
+  expect(scaled).toBeGreaterThan(0)
+  expect(scaled).toBeLessThan(before)
+  game._lastMotionAtMs = game.elapsedMs
+  game.step(50)
+  expect(body.inertia).toBe(scaled)
+  expect(body.plugin.restInertia).toBeUndefined()
 })

@@ -1,4 +1,4 @@
-import { tickCarrier, weapons, tickSingleShot, SINGLE_DURATION } from './carrier.js'
+import { tickCarrier, weapons, tickSingleShot, SINGLE_DURATION, SINGLE_BURST_INTERVAL_MS } from './carrier.js'
 import { CYNO_STRIKE_DETONATE_MS } from './cyno-dread.js'
 import { TITAN_FUSION_DETONATE_MS, TITAN_FUSION_DURATION_MS } from './titan-fusion.js'
 /**
@@ -38,6 +38,29 @@ const { Engine, World, Bodies, Body, Events } = Matter
 
 const FIXED_STEP_MS = 1000 / 60
 const WALL_THICKNESS = 80
+const TRANSPORT_MS = 3300
+
+function lanceTiming(type) {
+  const chargeMs =
+    type === 'boson'
+      ? GAME_CONFIG.BOSON_CHARGE_MS
+      : type === 'reaper'
+        ? GAME_CONFIG.REAPER_CHARGE_MS
+        : GAME_CONFIG.LANCE_CHARGE_MS
+  const fireMs =
+    type === 'boson'
+      ? GAME_CONFIG.BOSON_FIRE_MS
+      : type === 'reaper'
+        ? GAME_CONFIG.REAPER_SWEEP_MS
+        : GAME_CONFIG.LANCE_FIRE_MS
+  const fadeMs =
+    type === 'boson'
+      ? GAME_CONFIG.BOSON_FADE_MS
+      : type === 'reaper'
+        ? GAME_CONFIG.REAPER_FADE_MS
+        : GAME_CONFIG.LANCE_FADE_MS
+  return { chargeMs, fireMs, totalMs: chargeMs + fireMs + fadeMs }
+}
 
 // 堆叠接触时，摩擦会在相邻圆形刚体之间反复传递微小扭矩。
 // 仅在船心持续稳定后消除自旋，不锁定位置或碰撞响应。
@@ -191,7 +214,7 @@ export class TitanDropEngine {
     this.lanceAimAngle = -Math.PI / 2
     /** 玻色 / 收割者连发瞄准次数（长枪固定为 1） */
     this.lanceAimBurst = 1
-    /** @type {{ weaponType: 'lance' | 'boson' | 'reaper', phase: 'charging' | 'firing' | 'fading', elapsedMs: number, originBodyId: number, x: number, y: number, angle: number, sweepStartAngle?: number, sweepEndAngle?: number, currentAngle?: number, hitBodyIds?: Set<number>, factionId: string, hitCount: number, damagedCount: number, scoreGain: number, fired: boolean } | null} */
+    /** @type {{ weaponType: 'lance' | 'boson' | 'reaper', phase: 'charging' | 'firing' | 'fading', elapsedMs: number, originBodyId: number, x: number, y: number, angle: number, sweepStartAngle?: number, sweepEndAngle?: number, currentAngle?: number, hitBodyIds?: Set<number>, factionId: string, hitCount: number, damagedCount: number, scoreGain: number, fired: boolean, remainingBurst: number } | null} */
     this.activeLance = null
     this.lanceGraceMs = 0
 
@@ -350,6 +373,8 @@ export class TitanDropEngine {
       const currentR = body.circleRadius || getShipConfig(tier).radius
       if (Math.abs(targetR - currentR) < 0.5 || currentR <= 0) continue
       const ratio = targetR / currentR
+      // 静止时惯量被锁为 Infinity，先解除锁定，避免唤醒时写回缩放前的惯量。
+      settleSpin(body, false)
       Body.scale(body, ratio, ratio)
       body.circleRadius = targetR
       const nx = Math.max(targetR + 4, Math.min(W - targetR - 4, body.position.x))
@@ -466,7 +491,7 @@ export class TitanDropEngine {
       !verCfg.features.enableGtfo ||
       !diffMode.allowShake ||
       this.isGameOver ||
-      this.singleShots.length || this.carrierAim || this.carrierAction || this.shakeCharges <= 0 ||
+      this.singleShots.length || this.carrierAim || this.carrierAction || this.blackHole || this.shakeCharges <= 0 ||
       this.shakeCooldownMs > 0 ||
       this.shipBodies.size === 0
     ) {
@@ -661,7 +686,7 @@ export class TitanDropEngine {
     // 释放时锁定最新泰坦；若其离场，黑洞在最后的位置收束。
     const titan = this.findLanceOriginTitan()
     const { x, y } = titan?.position ?? { x: W / 2, y: H / 2 }
-    this.blackHole = { x, y, arrivals, newDrops: new Set(), originId: titan?.id, life: 0, maxLife: 3300 }
+    this.blackHole = { x, y, arrivals, newDrops: new Set(), originId: titan?.id, life: 0, maxLife: TRANSPORT_MS }
     this.shakeIntensity = Math.max(this.shakeIntensity, 18)
     this.shockwaves.push({
       x,
@@ -898,27 +923,10 @@ export class TitanDropEngine {
       remainingBurst: shots - 1,
     }
 
-    const chargeMs =
-      type === 'boson'
-        ? GAME_CONFIG.BOSON_CHARGE_MS
-        : type === 'reaper'
-          ? GAME_CONFIG.REAPER_CHARGE_MS
-          : GAME_CONFIG.LANCE_CHARGE_MS
-    const fireMs =
-      type === 'boson'
-        ? GAME_CONFIG.BOSON_FIRE_MS
-        : type === 'reaper'
-          ? GAME_CONFIG.REAPER_SWEEP_MS
-          : GAME_CONFIG.LANCE_FIRE_MS
-    const fadeMs =
-      type === 'boson'
-        ? GAME_CONFIG.BOSON_FADE_MS
-        : type === 'reaper'
-          ? GAME_CONFIG.REAPER_FADE_MS
-          : GAME_CONFIG.LANCE_FADE_MS
+    const { totalMs } = lanceTiming(type)
 
     // 末日武器充能 + 齐射期间免触发警戒线报警（连发自动顺延豁免期）
-    this.lanceGraceMs = (chargeMs + fireMs + fadeMs) * shots + 600
+    this.lanceGraceMs = totalMs * shots + 600
     this.dangerStatus = 'safe'
     this.dangerElapsedMs = 0
     this.breachingBodyIds.clear()
@@ -970,23 +978,8 @@ export class TitanDropEngine {
       : isReaper
         ? getFactionReaperConfig(lance.factionId)
         : getFactionLanceConfig(lance.factionId)
-    const chargeMs = isBoson
-      ? GAME_CONFIG.BOSON_CHARGE_MS
-      : isReaper
-        ? GAME_CONFIG.REAPER_CHARGE_MS
-        : GAME_CONFIG.LANCE_CHARGE_MS
-    const fireMs = isBoson
-      ? GAME_CONFIG.BOSON_FIRE_MS
-      : isReaper
-        ? GAME_CONFIG.REAPER_SWEEP_MS
-        : GAME_CONFIG.LANCE_FIRE_MS
-    const fadeMs = isBoson
-      ? GAME_CONFIG.BOSON_FADE_MS
-      : isReaper
-        ? GAME_CONFIG.REAPER_FADE_MS
-        : GAME_CONFIG.LANCE_FADE_MS
+    const { chargeMs, fireMs, totalMs } = lanceTiming(lance.weaponType)
     const fireEndMs = chargeMs + fireMs
-    const totalMs = fireEndMs + fadeMs
 
     if (lance.elapsedMs < chargeMs) {
       lance.phase = 'charging'
@@ -1161,7 +1154,7 @@ export class TitanDropEngine {
     }
 
     this.activeLance = null
-    if (isReaper) this._emitStateChange()
+    this._emitStateChange()
     this.callbacks.onWeaponResolved?.()
   }
 
@@ -2168,10 +2161,14 @@ export class TitanDropEngine {
 
   _updateEffects(dt) {
     // 进入武器瞄准时立即显示真实位置，避免点选到动画中的虚影。
-    if (this.carrierAim || this.isLanceAiming) this.blackHole = null
     if (this.blackHole) {
+      // 瞄准时显示真实船位，传输计时和潮汐仍持续到自然结束。
+      if (this.carrierAim || this.isLanceAiming) this.blackHole.hidden = true
       this.blackHole.life += dt
-      if (this.blackHole.life >= this.blackHole.maxLife) this.blackHole = null
+      if (this.blackHole.life >= this.blackHole.maxLife) {
+        this.blackHole = null
+        this._emitStateChange()
+      }
     }
     for (let i = this.titanFusions.length - 1; i >= 0; i--) {
       const f = this.titanFusions[i]
@@ -2345,10 +2342,12 @@ export class TitanDropEngine {
       shakeCharges: allowShake ? this.shakeCharges : 0,
       shakeCooldownMs: this.shakeCooldownMs,
       shakeGraceMs: this.shakeGraceMs,
+      shakeActive: Boolean(this.blackHole),
       shakeReady:
         allowShake &&
         this.shakeCharges > 0 &&
         this.shakeCooldownMs <= 0 &&
+        !this.blackHole &&
         (subcapCount > 0 || titanOnBoardCount >= 2) &&
         !this.isGameOver,
       lanceCharges: enableTitanWeapons ? this.lanceCharges : 0,
@@ -2412,7 +2411,6 @@ export class TitanDropEngine {
     const round2 = (n) => Math.round(n * 100) / 100
     const ships = []
     const ids = [...this.shipBodies.keys()]
-    const shot = this.singleShots[0]
     const lance = this.activeLance
     for (const body of this.shipBodies.values()) {
       ships.push({
@@ -2443,6 +2441,7 @@ export class TitanDropEngine {
       aimX: round2(this.aimX),
       elapsedMs: Math.round(this.elapsedMs),
       shakeCooldownMs: Math.round(this.shakeCooldownMs),
+      transportRemainingMs: this.blackHole ? this.blackHole.maxLife - this.blackHole.life : 0,
       shakeCharges: this.shakeCharges,
       isCheatRun: this.isCheatRun,
       strikeCharges: this.strikeCharges,
@@ -2450,7 +2449,10 @@ export class TitanDropEngine {
       carrierCooldown: this.carrierCooldown,
       carrierAction: this.carrierAction && { ...this.carrierAction, damaged: undefined },
       lanceCharges: this.lanceCharges,
-      singleShot: shot && { ...shot, originId: ids.indexOf(shot.originId), targetId: ids.indexOf(shot.targetId) },
+      singleShots: this.singleShots.map(shot => ({
+        ...shot, from: { ...shot.from }, to: { ...shot.to },
+        originId: ids.indexOf(shot.originId), targetId: ids.indexOf(shot.targetId),
+      })),
       activeLance: lance && { ...lance, originBodyId: ids.indexOf(lance.originBodyId),
         hitBodyIds: [...lance.hitBodyIds].map(id => ids.indexOf(id)) },
       lanceGraceMs: this.lanceGraceMs,
@@ -2506,6 +2508,12 @@ export class TitanDropEngine {
       this.runId = state.runId
     }
     this.shakeGraceMs = Math.max(0, Math.min(3500, Number(state.shakeGraceMs) || 0))
+    const remaining = state.transportRemainingMs
+    if (this.carrierEnabled && Number.isFinite(remaining) && remaining > 0 && remaining <= TRANSPORT_MS) {
+      // 船位已经完成重排，续盘只恢复剩余计时，不重播吸入或再次移动舰船。
+      this.blackHole = { hidden: true, life: TRANSPORT_MS - remaining, maxLife: TRANSPORT_MS,
+        arrivals: [], newDrops: new Set(), x: 0, y: 0, originId: null }
+    }
 
     this.score = Math.max(0, Math.round(Number(state.score) || 0))
     this.titanCount = Math.max(0, Math.floor(Number(state.titanCount) || 0))
@@ -2587,20 +2595,28 @@ export class TitanDropEngine {
     // Matter 在续盘时分配新 ID，按存档中的舰船顺序重建未结算的命中关系。
     if (getGameVersion(this.versionId).features.enableTitanWeapons) {
       const bodies = [...this.shipBodies.values()]
-      const shot = state.singleShot
+      const shots = Array.isArray(state.singleShots) ? state.singleShots : [state.singleShot]
       const lance = state.activeLance
-      const target = bodies[shot?.targetId]
-      if (target?.plugin.shipTier >= CAPITAL_MIN_TIER && Number.isFinite(shot.age) &&
-          shot.age >= 0 && shot.age < SINGLE_DURATION && [shot.from?.x, shot.from?.y].every(Number.isFinite)) {
+      for (const shot of shots.slice(0, GAME_CONFIG.MAX_LANCE_CHARGES)) {
+        const target = bodies[shot?.targetId]
+        if (!target || target.plugin.shipTier < CAPITAL_MIN_TIER ||
+            ![shot.age, shot.from?.x, shot.from?.y].every(Number.isFinite) ||
+            shot.age >= SINGLE_DURATION || shot.age < -(GAME_CONFIG.MAX_LANCE_CHARGES - 1) * SINGLE_BURST_INTERVAL_MS) continue
         this.singleShots.push({ ...shot, from: { ...shot.from }, to: { ...target.position },
           radius: target.circleRadius, originId: bodies[shot.originId]?.id, targetId: target.id })
-      } else if (lance && ['lance','boson','reaper'].includes(lance.weaponType) &&
-          Array.isArray(lance.hitBodyIds) && lance.elapsedMs >= 0 && lance.elapsedMs < 3000 &&
+      }
+      let graceLimit = this.singleShots.length
+        ? SINGLE_DURATION - this.singleShots[this.singleShots.length - 1].age : 600
+      if (!this.singleShots.length && lance && ['lance','boson','reaper'].includes(lance.weaponType) &&
+          Array.isArray(lance.hitBodyIds) && lance.elapsedMs >= 0 && lance.elapsedMs < lanceTiming(lance.weaponType).totalMs &&
           [lance.x,lance.y,lance.elapsedMs,lance.angle,lance.sweepStartAngle,lance.sweepEndAngle,lance.currentAngle].every(Number.isFinite)) {
-        this.activeLance = { ...lance, originBodyId: bodies[lance.originBodyId]?.id,
+        const remainingBurst = lance.weaponType !== 'lance' && Number.isInteger(lance.remainingBurst)
+          ? Math.max(0, Math.min(GAME_CONFIG.MAX_LANCE_CHARGES - 1, lance.remainingBurst)) : 0
+        graceLimit = lanceTiming(lance.weaponType).totalMs * (1 + remainingBurst) - lance.elapsedMs + 600
+        this.activeLance = { ...lance, remainingBurst, originBodyId: bodies[lance.originBodyId]?.id,
           hitBodyIds: new Set(lance.hitBodyIds.map(i => bodies[i]?.id).filter(Number.isInteger)) }
       }
-      this.lanceGraceMs = Math.min(3500, Math.max(0, Number(state.lanceGraceMs) || 0))
+      this.lanceGraceMs = Math.min(graceLimit, Math.max(0, Number(state.lanceGraceMs) || 0))
     }
     // 续盘瞬间清零越线累计计时，留给玩家完整的反应时间
     this.dangerElapsedMs = 0
