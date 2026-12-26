@@ -359,3 +359,46 @@ it('定点击毁按实际消耗次数进场对应数量无畏舰（经典皮肤�
     expect(game.cynoStrikes[0].dreads[0].typeId).toBe(expectedTypeId)
   }
 })
+
+it('主动技能充能受方案 A 上限约束（定点击毁 10 / 铁骑轰炸 4 / 泰坦末日 4），满仓合成提示已满且读档自动截断', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  game.strikeCharges = 10
+  game.carrierCharges = 4
+  game.lanceCharges = 4
+
+  // 合成小旗舰（Lv.8）：定点击毁保持 10 不溢出
+  const bsA = game.spawnShipBody(7, 150, 500)
+  const bsB = game.spawnShipBody(7, 250, 500)
+  game._pendingMergePairs = [[bsA, bsB]]
+  game._processPendingMerges()
+  expect(game.strikeCharges).toBe(10)
+  expect(game.bannerText).toContain('10/10')
+
+  // 合成大航（Lv.9）：铁骑轰炸保持 4 不溢出
+  const capA = game.spawnShipBody(8, 150, 420)
+  const capB = game.spawnShipBody(8, 250, 420)
+  game._pendingMergePairs = [[capA, capB]]
+  game._processPendingMerges()
+  expect(game.carrierCharges).toBe(4)
+  expect(game.bannerText).toContain('4/4')
+
+  // 合成泰坦（Lv.10）：末日武器充能保持 4 不溢出
+  const supA = game.spawnShipBody(9, 150, 340)
+  const supB = game.spawnShipBody(9, 250, 340)
+  game._pendingMergePairs = [[supA, supB]]
+  game._processPendingMerges()
+  expect(game.lanceCharges).toBe(4)
+  expect(game.bannerText).toContain('4/4')
+
+  // 读档遇到旧存档超额充能时自动截断至上限
+  game.dropCount = 1
+  const saved = game.exportSaveState()
+  saved.strikeCharges = 28
+  saved.carrierCharges = 9
+  saved.lanceCharges = 12
+  const restored = new TitanDropEngine({ versionId: '2.0' })
+  expect(restored.importSaveState(saved)).toBe(true)
+  expect(restored.strikeCharges).toBe(10)
+  expect(restored.carrierCharges).toBe(4)
+  expect(restored.lanceCharges).toBe(4)
+})

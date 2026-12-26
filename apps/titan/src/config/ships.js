@@ -61,10 +61,11 @@ export const GAME_CONFIG = {
   /** 玻色力场扇形锥体半张角（弧度，25° 即全角 50°）与有效射程 */
   BOSON_HALF_ANGLE: (25 * Math.PI) / 180,
   BOSON_RANGE: 440,
-  /** 玻色力场伤害：小旗舰 2 发（300）、大航 4 发（225）、泰坦免疫（0），小船低伤（35） */
+  /** 玻色力场伤害：小旗舰 2 发（300）、大航 4 发（225）、泰坦 8 发（175），小船低伤（35） */
   BOSON_SUBCAP_DAMAGE: 35,
   BOSON_CAPITAL_DAMAGE: 300,
   BOSON_SUPERCARRIER_DAMAGE: 225,
+  BOSON_TITAN_DAMAGE: 175,
   /** 扫射末日（Reaper 扇形横扫长枪）充能 / 横扫 / 消散时长（毫秒） */
   REAPER_CHARGE_MS: 520,
   REAPER_SWEEP_MS: 1350,
@@ -74,6 +75,10 @@ export const GAME_CONFIG = {
   REAPER_BEAM_HALF_WIDTH: 22,
   /** 扫射末日单次横扫伤害（低伤大范围，专用于批量清理 Lv.0~Lv.3 小船） */
   REAPER_DAMAGE: 90,
+  /** 主动技能最大充能上限（鼓励玩家及时释放技能，避免无脑囤积） */
+  MAX_STRIKE_CHARGES: 10,
+  MAX_CARRIER_CHARGES: 4,
+  MAX_LANCE_CHARGES: 4,
   /** 两个泰坦相撞触发“末日武器超载”终极爆炸时的加分倍率 */
   TITAN_CLASH_MULTIPLIER: 2,
   /** 顶部「返回游戏大厅」跳转路径（子路径部署 /titan/ 时自动回到大厅根目录 /） */
@@ -723,21 +728,89 @@ export function getShipImageUrls(typeId, customImageUrl = '') {
 }
 
 /**
- * 按当前难度权重随机抽取下一艘可投放舰船
- * - 简单版：Lv.2 新手船 ~ Lv.5 驱逐舰
- * - 中等版：Lv.1 太空舱 ~ Lv.5 驱逐舰
+ * v2.0 泰坦工业产能跃升（方案 A：简单 + 中等模式通用，v1.0 怀旧版不启用）
+ * 随着本局合成泰坦数量增加，阶梯提升投放舰船等级（最高仅到 Lv.7 战列舰，绝不直接空投旗舰），
+ * 将 256 艘满编泰坦舰队实战耗时压缩至约 1 小时。
+ */
+export const TITAN_PRODUCTION_TIERS = [
+  {
+    stage: 1,
+    stageName: '产能 I 级',
+    minTitans: 10,
+    minTier: 2,
+    maxTier: 5,
+    label: '穿梭～巡洋（Lv.2～5）',
+    dropWeights: { 2: 24, 3: 26, 4: 26, 5: 24 },
+  },
+  {
+    stage: 2,
+    stageName: '产能 II 级',
+    minTitans: 30,
+    minTier: 3,
+    maxTier: 6,
+    label: '护卫～战巡（Lv.3～6）',
+    dropWeights: { 3: 24, 4: 26, 5: 26, 6: 24 },
+  },
+  {
+    stage: 3,
+    stageName: '产能 III 级',
+    minTitans: 80,
+    minTier: 4,
+    maxTier: 7,
+    label: '驱逐～战列（Lv.4～7）',
+    dropWeights: { 4: 24, 5: 26, 6: 26, 7: 24 },
+  },
+  {
+    stage: 4,
+    stageName: '产能 IV 级',
+    minTitans: 160,
+    minTier: 5,
+    maxTier: 7,
+    label: '巡洋～战列（Lv.5～7）',
+    dropWeights: { 5: 25, 6: 35, 7: 40 },
+  },
+]
+
+/**
+ * 获取当前泰坦数对应的产能跃升阶段（未达 10 艘或未启用时返回 null）
+ * @param {number} titanCount
+ * @param {boolean} [enabled=true]
+ */
+export function getProductionStage(titanCount = 0, enabled = true) {
+  if (!enabled) return null
+  const count = Math.max(0, Math.floor(Number(titanCount) || 0))
+  for (let i = TITAN_PRODUCTION_TIERS.length - 1; i >= 0; i--) {
+    if (count >= TITAN_PRODUCTION_TIERS[i].minTitans) {
+      return TITAN_PRODUCTION_TIERS[i]
+    }
+  }
+  return null
+}
+
+/**
+ * 按当前难度权重随机抽取下一艘可投放舰船（支持 v2.0 泰坦产能跃升）
+ * - 简单版初始：Lv.1 新手船 ~ Lv.4 驱逐舰
+ * - 中等版初始：Lv.0 太空舱 ~ Lv.4 驱逐舰
+ * - 产能跃升后（10/30/80/160 艘泰坦）：阶梯升级至 Lv.2～5 / Lv.3～6 / Lv.4～7 / Lv.5～7
  * @param {() => number} [rng=Math.random]
  * @param {string} [difficultyId=DEFAULT_DIFFICULTY_ID]
+ * @param {{ titanCount?: number, enableProductionBoost?: boolean }} [options]
  * @returns {number} 舰船等级索引
  */
-export function pickRandomDropTier(rng = Math.random, difficultyId = DEFAULT_DIFFICULTY_ID) {
+export function pickRandomDropTier(
+  rng = Math.random,
+  difficultyId = DEFAULT_DIFFICULTY_ID,
+  options = {},
+) {
   const mode = getDifficultyMode(difficultyId)
-  const pool = Object.entries(mode.dropWeights)
+  const stage = getProductionStage(options.titanCount, Boolean(options.enableProductionBoost))
+  const weights = stage ? stage.dropWeights : mode.dropWeights
+  const pool = Object.entries(weights)
     .map(([tierStr, weight]) => ({ tier: Number(tierStr), weight: Number(weight) || 0 }))
     .filter((entry) => entry.weight > 0)
 
   const totalWeight = pool.reduce((sum, entry) => sum + entry.weight, 0)
-  if (totalWeight <= 0) return mode.minDropTier
+  if (totalWeight <= 0) return stage ? stage.minTier : mode.minDropTier
 
   const roll = rng() * totalWeight
   let acc = 0

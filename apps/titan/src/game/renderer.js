@@ -131,6 +131,9 @@ export class GameRenderer {
       }
     }
     this._drawShips(ctx, engine, this._dilatedMs)
+    if (!cleanSnapshot && engine.isLanceAiming) {
+      this._drawLanceOriginBadges(ctx, engine, nowMs)
+    }
     if (engine.activeLance) {
       this._drawActiveLance(ctx, engine, nowMs)
     }
@@ -627,6 +630,77 @@ export class GameRenderer {
       ctx.beginPath()
       ctx.arc(body.position.x, body.position.y, r + 5, 0, Math.PI * 2)
       ctx.stroke()
+      ctx.restore()
+    }
+  }
+
+  /** 在舰船图层之上绘制多泰坦的「发射位 / 点此切换」徽章，避免被泰坦本体遮挡 */
+  _drawLanceOriginBadges(ctx, engine, nowMs) {
+    const titansOnBoard = typeof engine.getTitansOnBoard === 'function' ? engine.getTitansOnBoard() : []
+    if (titansOnBoard.length < 2) return
+    const origin = engine.findLanceOriginTitan()
+    if (!origin) return
+
+    const isBoson = engine.lanceAimWeapon === 'boson'
+    const isReaper = engine.lanceAimWeapon === 'reaper'
+    const cfg = isBoson
+      ? BOSON_WEAPON_CONFIG
+      : isReaper
+        ? getFactionReaperConfig(getActiveFactionId())
+        : getFactionLanceConfig(getActiveFactionId())
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.009)
+
+    for (const titan of titansOnBoard) {
+      const tx = titan.position.x
+      const ty = titan.position.y
+      const tr = titan.circleRadius || 56
+      const badgeY = ty - tr * 0.44
+      const isCurrent = titan.id === origin.id
+
+      ctx.save()
+      if (isCurrent) {
+        ctx.strokeStyle = cfg.primary
+        ctx.globalAlpha = 0.9
+        ctx.lineWidth = 2.6
+        ctx.beginPath()
+        ctx.arc(tx, ty, tr + 5, 0, Math.PI * 2)
+        ctx.stroke()
+
+        ctx.fillStyle = 'rgba(7, 13, 28, 0.9)'
+        ctx.strokeStyle = cfg.primary
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.roundRect(tx - 30, badgeY - 11, 60, 22, 11)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#ffffff'
+        ctx.font = 'bold 11px "Orbitron", "PingFang SC", sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('发射位', tx, badgeY)
+      } else {
+        ctx.strokeStyle = '#67e8f9'
+        ctx.globalAlpha = 0.68 + pulse * 0.3
+        ctx.lineWidth = 2.4
+        ctx.setLineDash([7, 5])
+        ctx.beginPath()
+        ctx.arc(tx, ty, tr + 6, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        ctx.fillStyle = 'rgba(6, 24, 42, 0.92)'
+        ctx.strokeStyle = '#67e8f9'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.roundRect(tx - 38, badgeY - 11, 76, 22, 11)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#a5f3fc'
+        ctx.font = 'bold 11px "PingFang SC", sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('点此切换', tx, badgeY)
+      }
       ctx.restore()
     }
   }

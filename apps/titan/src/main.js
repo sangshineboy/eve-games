@@ -197,6 +197,7 @@ let posterReturnButton = null
 let toastTimer = null
 let activePointerId = null
 let refreshWeaponAim = () => {}
+let resetReviveShareFlow = () => {}
 let assetRefreshRaf = 0
 let autosaveTimer = null
 let currentRunReported = false
@@ -652,19 +653,21 @@ function syncHud(snapshot) {
       !snapshot.isGameOver
 
     if (els.btnTitanMenu && els.titanMenuText) {
+      const maxLance = GAME_CONFIG.MAX_LANCE_CHARGES
       if (snapshot.lanceActive) {
         els.titanMenuText.textContent = '泰坦末日武器 · 发射中'
       } else if (!snapshot.lanceCharges) {
         els.titanMenuText.textContent =
           snapshot.maxTier < 10 ? '泰坦末日武器 · 合成泰坦解锁' : '泰坦末日武器 · 已耗尽'
       } else if (!snapshot.hasTitanOnBoard) {
-        els.titanMenuText.textContent = `泰坦末日武器 ×${snapshot.lanceCharges} · 需泰坦在场`
+        els.titanMenuText.textContent = `泰坦末日武器 ×${snapshot.lanceCharges}/${maxLance} · 需泰坦在场`
       } else {
-        els.titanMenuText.textContent = `泰坦末日武器 ×${snapshot.lanceCharges}`
+        els.titanMenuText.textContent = `泰坦末日武器 ×${snapshot.lanceCharges}/${maxLance}`
       }
       if (els.titanMenuCharges) {
-        els.titanMenuCharges.textContent = `共享充能 ×${snapshot.lanceCharges}`
+        els.titanMenuCharges.textContent = `共享充能 ×${snapshot.lanceCharges}/${maxLance}`
       }
+      els.btnTitanMenu.classList.toggle('is-full', canFireTitanWeapon && snapshot.lanceCharges >= maxLance)
       els.btnTitanMenu.disabled = !canFireTitanWeapon
       if (!canFireTitanWeapon && els.titanWeaponMenu && !els.titanWeaponMenu.hidden) {
         els.titanWeaponMenu.hidden = true
@@ -782,6 +785,7 @@ function openKillmailModal(summary) {
   els.kmNewRecord.hidden = !(isNewScoreRecord || isNewTitanRecord)
   if (els.kmShareFallback) els.kmShareFallback.hidden = true
   if (els.btnShareRevive) {
+    resetReviveShareFlow()
     els.btnShareRevive.hidden = Boolean(summary.fleetFull || summary.reviveUsed)
   }
   els.btnSavePoster.textContent = summary.fleetFull ? '🏆 保存满编纪念图' : '🖼️ 保存战损图'
@@ -993,7 +997,7 @@ function bindCanvasPointerControls() {
     btn.style.setProperty('--weapon', weapons[kind].color)
     btn.title =
       kind === 'strike'
-        ? '定点击毁：支持连续多选一并击毁（常规船 1 次；旗舰按剩余血量百分比发动无畏炸弹，满血小旗舰3/大航6/泰坦10次）'
+        ? '定点击毁：每合成 1 艘小旗舰 +1 次（上限 10 次），支持连续多选一并击毁（常规船 1 次；旗舰按剩余血量百分比发动无畏炸弹，满血小旗舰3/大航6/泰坦10次）'
         : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，冷却 5 秒），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
     btn.onclick = () => {
       sound.unlock()
@@ -1006,6 +1010,8 @@ function bindCanvasPointerControls() {
   let selected = false
   let target = null
   let gesture = ''
+  let lanceSwitchOriginOnly = false
+  let lanceDownPt = null
   const names = {lance:'长枪', boson:'玻色力场', reaper:'收割者'}
   const syncWeaponAim = () => {
     const kind = weapon()
@@ -1039,8 +1045,15 @@ function bindCanvasPointerControls() {
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
         confirm.disabled = !selected || activePointerId !== null
       } else {
-        const aimPrompt = kind === 'single' ? ' · 请瞄准旗舰及以上的舰船' : ' · 请瞄准'
-        const label = (weapons[kind]?.name || names[kind]) + (selected ? ' · 可调整' : aimPrompt)
+        const multiTitans = engine.isLanceAiming && engine.getTitansOnBoard().length >= 2
+        const aimPrompt =
+          kind === 'single'
+            ? ' · 请瞄准旗舰及以上的舰船'
+            : multiTitans
+              ? ' · 拖动瞄准，点另一艘泰坦切换发射位'
+              : ' · 请瞄准'
+        const adjustedPrompt = multiTitans ? ' · 可微调或点其他泰坦切换' : ' · 可调整'
+        const label = (weapons[kind]?.name || names[kind]) + (selected ? adjustedPrompt : aimPrompt)
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
         confirm.disabled = !selected || activePointerId !== null
       }
@@ -1050,6 +1063,8 @@ function bindCanvasPointerControls() {
   const cancel = () => {
     engine.carrierAim = null
     engine.toggleLanceAiming(false)
+    lanceSwitchOriginOnly = false
+    lanceDownPt = null
     syncWeaponAim()
     updateCarrierPanel()
   }
@@ -1099,6 +1114,18 @@ function bindCanvasPointerControls() {
     if (engine.carrierAim) return moveTarget(e)
     if (engine.isLanceAiming) {
       const pt = renderer.clientToWorld(e.clientX, e.clientY)
+      const currentOrigin = engine.findLanceOriginTitan()
+      const hitTitan = engine.findLanceOriginTitanAt(pt.x, pt.y)
+      if (hitTitan && currentOrigin && hitTitan.id !== currentOrigin.id) {
+        engine.selectLanceOriginTitan(hitTitan)
+        lanceSwitchOriginOnly = true
+        lanceDownPt = pt
+        sound.playUiClick()
+        syncWeaponAim()
+        return
+      }
+      lanceSwitchOriginOnly = false
+      lanceDownPt = null
       engine.setLanceAimTarget(pt.x, pt.y)
       return
     }
@@ -1128,6 +1155,13 @@ function bindCanvasPointerControls() {
       if (e.pointerType === 'mouse' || activePointerId === e.pointerId) {
         if (e.pointerType !== 'mouse') e.preventDefault()
         const pt = renderer.clientToWorld(e.clientX, e.clientY)
+        if (lanceSwitchOriginOnly && lanceDownPt) {
+          if (Math.hypot(pt.x - lanceDownPt.x, pt.y - lanceDownPt.y) > 12) {
+            lanceSwitchOriginOnly = false
+            engine.setLanceAimTarget(pt.x, pt.y)
+          }
+          return
+        }
         engine.setLanceAimTarget(pt.x, pt.y)
       }
       return
@@ -1164,8 +1198,20 @@ function bindCanvasPointerControls() {
         return
       }
       const pt = renderer.clientToWorld(e.clientX, e.clientY)
-      if (engine.carrierAim) moveTarget(e)
-      else engine.setLanceAimTarget(pt.x, pt.y)
+      if (engine.carrierAim) {
+        moveTarget(e)
+      } else if (lanceSwitchOriginOnly) {
+        lanceSwitchOriginOnly = false
+        lanceDownPt = null
+        selected = false
+        showToast('已切换发射泰坦 · 请拖动瞄准方向', 1400)
+        syncWeaponAim()
+        return
+      } else {
+        engine.setLanceAimTarget(pt.x, pt.y)
+      }
+      lanceSwitchOriginOnly = false
+      lanceDownPt = null
       selected = insideCanvas
       if (gesture === 'strike') {
         if (insideCanvas) {
@@ -1599,7 +1645,7 @@ function bindUiEvents() {
     const map = {
       strike: {
         title: '定点击毁 · 支持多选与无畏炸弹',
-        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。瞄准时可连续点选多艘舰船一并齐射（再点可取消）：常规船 1 次，旗舰按剩余血量百分比动态计算无畏炸弹消耗（满血小旗舰3/大航6/泰坦10次，最低 1 次，不计分）。',
+        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次（上限 10 次，满仓请及时使用）。瞄准时可连续点选多艘舰船一并齐射（再点可取消）：常规船 1 次，旗舰按剩余血量百分比动态计算无畏炸弹消耗（满血小旗舰3/大航6/泰坦10次，最低 1 次，不计分）。',
       },
       bomb: {
         title: '铁骑轰炸 · 大航技能',
@@ -1611,7 +1657,7 @@ function bindUiEvents() {
       },
       'titan-menu': {
         title: '泰坦末日武器（需泰坦在场）',
-        desc: '每合成 1 艘泰坦获得 1 发共享末日充能。场上存在泰坦时，点击展开可自由选择单体末日、长枪、玻色力场发生器或收割者。',
+        desc: '每合成 1 艘泰坦获得 1 发共享末日充能（上限 4 发，满仓请及时使用）。场上存在泰坦时，点击展开可自由选择单体末日、长枪、玻色力场发生器或收割者。',
       },
       single: {
         title: '单体末日 · 旗舰点杀',
@@ -1623,7 +1669,7 @@ function bindUiEvents() {
       },
       boson: {
         title: '玻色力场发生器 · 扇形反旗舰',
-        desc: '释放 50° 时空扭曲扇形波前：满血小旗舰需 2 发（300 伤）、大航需 4 发（225 伤），对泰坦完全无效，对常规小船伤害极低（35 伤）。',
+        desc: '释放 50° 时空扭曲扇形波前：满血小旗舰需 2 发（300 伤）、大航需 4 发（225 伤）、泰坦需 8 发（175 伤），对常规小船伤害极低（35 伤）。',
       },
       reaper: {
         title: `${reaperLabel} · 扇形横扫清场`,
@@ -1885,40 +1931,149 @@ function bindUiEvents() {
     if (e.target === els.guideModal) els.guideModal.hidden = true
   })
 
-  // 复制成功即可复活，无需调起系统分享。
+  // 分享复活两步校验状态机：idle -> verifying（系统分享面板 / 复制后等待切出或 4s 校验）-> ready（点击立即复活）
+  const REVIVE_BTN_DEFAULT_TEXT = '📣 分享战报给好友 · 免费复活（限 1 次）'
+  let reviveFlowStage = 'idle'
+  let reviveFlowRunId = ''
+  let reviveTimerId = null
+  let reviveVisHandler = null
+
+  resetReviveShareFlow = () => {
+    if (reviveTimerId) {
+      clearInterval(reviveTimerId)
+      reviveTimerId = null
+    }
+    if (reviveVisHandler) {
+      document.removeEventListener('visibilitychange', reviveVisHandler)
+      reviveVisHandler = null
+    }
+    reviveFlowStage = 'idle'
+    reviveFlowRunId = ''
+    if (els.btnShareRevive) {
+      els.btnShareRevive.disabled = false
+      els.btnShareRevive.classList.remove('is-ready')
+      els.btnShareRevive.textContent = REVIVE_BTN_DEFAULT_TEXT
+    }
+  }
+
+  function unlockReviveReady(runId, toastMsg) {
+    if (!lastSummary || lastSummary.runId !== runId || engine.runId !== runId || !engine.isGameOver) {
+      resetReviveShareFlow()
+      return
+    }
+    if (reviveTimerId) {
+      clearInterval(reviveTimerId)
+      reviveTimerId = null
+    }
+    if (reviveVisHandler) {
+      document.removeEventListener('visibilitychange', reviveVisHandler)
+      reviveVisHandler = null
+    }
+    reviveFlowStage = 'ready'
+    reviveFlowRunId = runId
+    if (els.btnShareRevive) {
+      els.btnShareRevive.disabled = false
+      els.btnShareRevive.classList.add('is-ready')
+      els.btnShareRevive.textContent = '⚡ 分享已确认 · 点击立即复活'
+    }
+    if (toastMsg) showToast(toastMsg, 2600)
+  }
+
   els.btnShareRevive?.addEventListener('click', async () => {
     if (!lastSummary || engine.reviveUsed || engine.fleetFull) return
-    sound.playUiClick()
-    const shareUrl = buildChallengeUrl(lastSummary)
-    const shareText = buildShareText({
-      titanCount: lastSummary.titanCount,
-      score: lastSummary.score,
-      maxTier: lastSummary.maxTier,
-      difficultyId: lastSummary.difficultyId,
-      fleetFull: lastSummary.fleetFull,
-      shareUrl,
-    })
-
-    const summary = lastSummary
     const button = els.btnShareRevive
     if (button.disabled) return
-    button.disabled = true
-    try {
-      const copied = await copyToClipboard(shareText)
-      if (summary !== lastSummary || summary.runId !== engine.runId || !engine.isGameOver) return
-      if (!copied) {
-        showToast('复制失败，请允许访问剪贴板后重试。复活机会已保留', 3200)
-        return
-      }
+    sound.playUiClick()
+
+    // 第二步：已完成分享校验，正式触发复活
+    if (reviveFlowStage === 'ready' && reviveFlowRunId === engine.runId) {
+      resetReviveShareFlow()
       if (!engine.revive()) return
       sound.playTitanFanfare()
       closeAllModals()
       persistCurrentRunNow()
-      const cleared = engine.reviveClearedCount
-      showToast('🧬 链接已复制，复活成功！' + (cleared ? '已清理顶部 ' + cleared + ' 艘常规舰船' : '获得 3.5 秒警戒豁免'), 3200)
-    } finally {
-      button.disabled = false
+      showToast('🧬 克隆体复活成功！旗舰已沉底就位，常规舰队虫洞重排（3.5 秒警戒豁免）', 3200)
+      return
     }
+
+    const summary = lastSummary
+    const runId = summary.runId
+    const shareUrl = buildChallengeUrl(summary)
+    const shareText = buildShareText({
+      titanCount: summary.titanCount,
+      score: summary.score,
+      maxTier: summary.maxTier,
+      difficultyId: summary.difficultyId,
+      fleetFull: summary.fleetFull,
+      shareUrl,
+    })
+
+    button.disabled = true
+    reviveFlowStage = 'verifying'
+    reviveFlowRunId = runId
+
+    // 优先尝试拉起移动端系统分享面板（仅传 text，避免重复链接）
+    const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|QQ\//i.test(
+      navigator.userAgent || ''
+    )
+    if (isMobileUa && typeof navigator.share === 'function') {
+      button.textContent = '📤 正在唤起分享面板...'
+      try {
+        await navigator.share({ title: '《合成大泰坦》战报挑战', text: shareText })
+        if (summary !== lastSummary || runId !== engine.runId || !engine.isGameOver) {
+          resetReviveShareFlow()
+          return
+        }
+        unlockReviveReady(runId, '✅ 分享完成！点击下方按钮立即复活继续战斗')
+        return
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          resetReviveShareFlow()
+          showToast('已取消分享，完成分享给好友即可解锁复活（机会已保留）', 2600)
+          return
+        }
+        // 非用户取消的系统分享失败，自动降级为复制战报校验流程
+      }
+    }
+
+    // 桌面端或系统分享不可用：复制战报口令 → 等待玩家去 QQ/微信 粘贴（切出切回即秒过，或 4s 倒计时校验）
+    const copied = await copyToClipboard(shareText)
+    if (summary !== lastSummary || runId !== engine.runId || !engine.isGameOver) {
+      resetReviveShareFlow()
+      return
+    }
+    if (!copied) {
+      resetReviveShareFlow()
+      showToast('复制失败，请允许访问剪贴板后重试。复活机会已保留', 3200)
+      return
+    }
+
+    let leftOut = false
+    reviveVisHandler = () => {
+      if (document.hidden) {
+        leftOut = true
+      } else if (leftOut && reviveFlowStage === 'verifying') {
+        unlockReviveReady(runId, '✅ 检测到已返回战场，分享确认通过！点击立即复活')
+      }
+    }
+    document.addEventListener('visibilitychange', reviveVisHandler)
+
+    let remaining = 4
+    button.textContent = `⏳ 已复制战报 · 请粘贴发给群友（${remaining}s）`
+    showToast('📋 战报挑战已复制！请先粘贴发给 QQ / 微信好友或群聊', 3200)
+
+    reviveTimerId = setInterval(() => {
+      if (summary !== lastSummary || runId !== engine.runId || !engine.isGameOver) {
+        resetReviveShareFlow()
+        return
+      }
+      remaining -= 1
+      if (remaining <= 0) {
+        unlockReviveReady(runId, '✅ 分享已确认！点击按钮立即复活继续战斗')
+      } else {
+        button.textContent = `⏳ 已复制战报 · 请粘贴发给群友（${remaining}s）`
+      }
+    }, 1000)
   })
 
   // 一键复制分级 QQ 群分享文案 + 带参挑战链接
@@ -2121,7 +2276,9 @@ function updateCarrierPanel() {
     row.toggleAttribute('inert', blocked && !(single && row === els.shakeRowTitan))
   }
   if (!engine.carrierEnabled) return
-  let status = '铁骑轰炸 ×' + count
+  const maxCarrier = GAME_CONFIG.MAX_CARRIER_CHARGES
+  const maxStrike = GAME_CONFIG.MAX_STRIKE_CHARGES
+  let status = `铁骑轰炸 ×${count}/${maxCarrier}`
   if (aim === 'bomb') status += ' · 瞄准中'
   else if (busy === 'bomb') status += ' · 出击中'
   else if (!count) status = engine.maxTier < 9 ? '铁骑轰炸 · 合成大航解锁' : '铁骑轰炸 · 已耗尽'
@@ -2131,16 +2288,19 @@ function updateCarrierPanel() {
     const strike = btn.dataset.carrier === 'strike'
     if (strike) {
       $('strike-status').textContent = aim === 'strike' ? '定点击毁 · 请瞄准战列及以下的舰船'
-        : engine.strikeCharges ? '定点击毁 ×' + engine.strikeCharges
+        : engine.strikeCharges ? `定点击毁 ×${engine.strikeCharges}/${maxStrike}`
         : engine.maxTier < 8 ? '定点击毁 · 合成小旗舰解锁' : '定点击毁 · 已耗尽'
     }
     const charges = strike ? engine.strikeCharges : count
+    const cap = strike ? maxStrike : maxCarrier
     btn.dataset.state = busy === btn.dataset.carrier ? '出击中'
       : !charges ? (engine.maxTier >= (strike ? 8 : 9) ? '已耗尽' : strike ? '需小旗舰' : '需大航')
-      : !strike && cd ? cd + 's' : '×' + charges
+      : !strike && cd ? cd + 's' : `×${charges}/${cap}`
     btn.hidden = Boolean(aim && !single && btn.dataset.carrier !== aim)
-    btn.disabled = Boolean(single || busy || engine.isGameOver || engine.activeLance ||
+    const isDisabled = Boolean(single || busy || engine.isGameOver || engine.activeLance ||
       (strike ? !engine.strikeCharges : !ready || cd > 0))
+    btn.disabled = isDisabled
+    btn.classList.toggle('is-full', !isDisabled && charges >= cap)
     btn.classList.toggle('is-aiming', btn.dataset.carrier === aim)
     btn.setAttribute('aria-pressed', String(btn.dataset.carrier === aim))
   }

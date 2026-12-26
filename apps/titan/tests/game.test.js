@@ -296,7 +296,7 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     for (let i = 0; i < 20; i++) engine.step(35)
     expect(engine.shipBodies.has(superForBoson.id)).toBe(true)
     for (let i = 0; i < 45; i++) engine.step(35)
-    // 玻色：小旗舰 300 伤（2 发击毁，此处剩余 450 -> 150 HP）、大航 225 伤（4 发击毁，900 -> 675 HP）、泰坦免疫（血量不变）、小船 35 伤
+    // 玻色：小旗舰 300 伤（2 发击毁，此处剩余 450 -> 150 HP）、大航 225 伤（4 发击毁，900 -> 675 HP）、泰坦 175 伤（8 发击毁）、小船 35 伤
     expect(engine.shipBodies.has(capForLance.id)).toBe(true)
     expect(capForLance.plugin.hp).toBe(
       SHIPS[8].maxHp - GAME_CONFIG.LANCE_CAPITAL_DAMAGE - GAME_CONFIG.BOSON_CAPITAL_DAMAGE
@@ -304,7 +304,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine.shipBodies.has(superForBoson.id)).toBe(true)
     expect(superForBoson.plugin.hp).toBe(SHIPS[9].maxHp - GAME_CONFIG.BOSON_SUPERCARRIER_DAMAGE)
     expect(engine.shipBodies.has(titanForBoson.id)).toBe(true)
-    expect(titanForBoson.plugin.hp).toBe(titanHpBeforeBoson)
+    expect(titanForBoson.plugin.hp).toBe(titanHpBeforeBoson - GAME_CONFIG.BOSON_TITAN_DAMAGE)
+    expect(SHIPS[10].maxHp / GAME_CONFIG.BOSON_TITAN_DAMAGE).toBe(8)
     expect(engine.shipBodies.has(subForBoson.id)).toBe(true)
     expect(subForBoson.plugin.hp).toBe(SHIPS[3].maxHp - GAME_CONFIG.BOSON_SUBCAP_DAMAGE)
   })
@@ -1202,4 +1203,91 @@ it('复活时旗舰按吨位从底向上重排（泰坦/大航/小旗舰沉底�
   // 常规舰船保留并触发虫洞重排轨迹
   expect(game.shipBodies.has(lowSub.id)).toBe(true)
   expect(game.wormholeBeams.length).toBeGreaterThanOrEqual(1)
+})
+
+it('场上有两艘泰坦时支持自选发射泰坦并从对应位置与角度发射末日武器', () => {
+  const game = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy' })
+  game.lanceCharges = 2
+  const titanLeft = game.spawnShipBody(10, 90, 560, { isFromMerge: true })
+  titanLeft.plugin.createdAtMs = 100
+  const titanRight = game.spawnShipBody(10, 330, 560, { isFromMerge: true })
+  titanRight.plugin.createdAtMs = 200
+
+  // 默认优先最新合成的右侧泰坦
+  expect(game.getTitansOnBoard()).toHaveLength(2)
+  expect(game.findLanceOriginTitan().id).toBe(titanRight.id)
+
+  // 通过坐标命中左侧泰坦并切换为发射位
+  const lx = titanLeft.position.x
+  const ly = titanLeft.position.y
+  expect(game.findLanceOriginTitanAt(lx, ly)?.id).toBe(titanLeft.id)
+  expect(game.selectLanceOriginTitan(titanLeft)).toBe(true)
+  expect(game.findLanceOriginTitan().id).toBe(titanLeft.id)
+
+  // 从左侧泰坦向上方偏右瞄准并发射长枪，校验发射原点与角度
+  expect(game.toggleLanceAiming(true, 'lance')).toBe(true)
+  game.setLanceAimTarget(210, 300)
+  const expectedAngle = Math.atan2(300 - ly, 210 - lx)
+  expect(game.lanceAimAngle).toBeCloseTo(expectedAngle, 5)
+  expect(game.fireDoomsdayWeapon('lance', 'amarr')).toBe(true)
+  expect(game.activeLance.originBodyId).toBe(titanLeft.id)
+  expect(game.activeLance.x).toBeCloseTo(lx, 1)
+  expect(game.activeLance.y).toBeCloseTo(ly, 1)
+  expect(game.activeLance.angle).toBeCloseTo(expectedAngle, 5)
+
+  // 若选中泰坦离场，自动回退到场上另一艘泰坦
+  game.shipBodies.delete(titanLeft.id)
+  expect(game.findLanceOriginTitan().id).toBe(titanRight.id)
+})
+
+it('v2.0 简单与中等模式合出 10/30/80/160 艘泰坦时触发工业产能跃升，v1.0 怀旧版不受影响', () => {
+  for (const diffId of ['easy', 'normal']) {
+    const game = new TitanDropEngine({ versionId: '2.0', difficultyId: diffId, rng: () => 0.99 })
+    // 初始 0 艘泰坦：最高投到 Lv.4 驱逐舰
+    expect(game._pickDropTier()).toBe(4)
+
+    // 合成第 10 艘泰坦触发产能 I 级（Lv.2～5），待投低级船立即升级
+    game.titanCount = 9
+    game.currentTier = 1
+    game.nextTier = 1
+    const supA = game.spawnShipBody(9, 150, 420)
+    const supB = game.spawnShipBody(9, 250, 420)
+    game._pendingMergePairs = [[supA, supB]]
+    game._processPendingMerges()
+    expect(game.titanCount).toBe(10)
+    expect(game.bannerText).toContain('产能 I 级')
+    expect(game.currentTier).toBeGreaterThanOrEqual(2)
+    expect(game.currentTier).toBeLessThanOrEqual(5)
+    expect(game.nextTier).toBeGreaterThanOrEqual(2)
+
+    // 依次校验 30 / 80 / 160 艘泰坦的起投范围与最高不超 Lv.7 战列舰
+    const stages = [
+      [30, 3, 6],
+      [80, 4, 7],
+      [160, 5, 7],
+    ]
+    for (const [count, minT, maxT] of stages) {
+      game.titanCount = count
+      const low = pickRandomDropTier(() => 0, diffId, { titanCount: count, enableProductionBoost: true })
+      const high = pickRandomDropTier(() => 0.999, diffId, { titanCount: count, enableProductionBoost: true })
+      expect(low).toBe(minT)
+      expect(high).toBe(maxT)
+    }
+
+    // 读档保留高阶待投槽（如 Lv.7 战列不被降回 Lv.4）
+    game.dropCount = 20
+    game.titanCount = 160
+    game.currentTier = 7
+    game.nextTier = 6
+    const saved = game.exportSaveState()
+    const restored = new TitanDropEngine({ versionId: '2.0', difficultyId: diffId })
+    expect(restored.importSaveState(saved)).toBe(true)
+    expect(restored.currentTier).toBe(7)
+    expect(restored.nextTier).toBe(6)
+  }
+
+  // v1.0 怀旧版不启用产能跃升
+  const legacy = new TitanDropEngine({ versionId: '1.0', difficultyId: 'easy', rng: () => 0.99 })
+  legacy.titanCount = 160
+  expect(legacy._pickDropTier()).toBe(4)
 })

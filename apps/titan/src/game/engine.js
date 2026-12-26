@@ -26,6 +26,7 @@ import {
   getDifficultyMode,
   getFactionLanceConfig,
   getFactionReaperConfig,
+  getProductionStage,
   getShipConfig,
   pickRandomDropTier,
 } from '../config/ships.js'
@@ -157,8 +158,8 @@ export class TitanDropEngine {
     this.maxTier = diffMode.minDropTier
 
     // 投放与瞄准状态
-    this.currentTier = pickRandomDropTier(this.rng, this.difficultyId)
-    this.nextTier = pickRandomDropTier(this.rng, this.difficultyId)
+    this.currentTier = this._pickDropTier()
+    this.nextTier = this._pickDropTier()
     this.aimX = W / 2
     this.isAiming = false
     const verCfg = getGameVersion(this.versionId)
@@ -182,6 +183,8 @@ export class TitanDropEngine {
     this.carrierAction = null
     this.lanceCharges = 0
     this.isLanceAiming = false
+    /** @type {number | null} 玩家手动指定的泰坦末日发射源 body.id（场上多艘泰坦时可自由切换） */
+    this.lanceOriginId = null
     /** @type {'lance' | 'boson' | 'reaper'} */
     this.lanceAimWeapon = 'lance'
     this.lanceAimAngle = -Math.PI / 2
@@ -316,6 +319,19 @@ export class TitanDropEngine {
     return body
   }
 
+  /** 是否启用 v2.0 泰坦工业产能跃升（简单 + 中等模式通用，v1.0 怀旧版关闭） */
+  _isProductionBoostEnabled() {
+    return Boolean(getGameVersion(this.versionId).features.enableTitanWeapons)
+  }
+
+  /** 按当前难度与本局泰坦数抽取下一艘投放舰船等级 */
+  _pickDropTier() {
+    return pickRandomDropTier(this.rng, this.difficultyId, {
+      titanCount: this.titanCount,
+      enableProductionBoost: this._isProductionBoostEnabled(),
+    })
+  }
+
   /** 将 X 坐标安全限制在物理容器两侧护盾边界内 */
   clampXForTier(x, tier = this.currentTier) {
     const ship = getShipConfig(tier)
@@ -367,7 +383,7 @@ export class TitanDropEngine {
     this.score += Math.round(ship.score * 0.25)
 
     this.currentTier = this.nextTier
-    this.nextTier = pickRandomDropTier(this.rng, this.difficultyId)
+    this.nextTier = this._pickDropTier()
     this.aimX = this.clampXForTier(this.aimX, this.currentTier)
 
     this.callbacks.onDrop?.(tier)
@@ -629,8 +645,55 @@ export class TitanDropEngine {
     return true
   }
 
-  /** 查找场上用于发射长枪的泰坦（优先取最新合成的那艘泰坦） */
+  /** 获取场上所有泰坦列表（按合成时间从新到旧排序） */
+  getTitansOnBoard() {
+    const titans = []
+    for (const body of this.shipBodies.values()) {
+      if (body.plugin.shipTier === TITAN_TIER) {
+        titans.push(body)
+      }
+    }
+    titans.sort((a, b) => (b.plugin.createdAtMs || 0) - (a.plugin.createdAtMs || 0))
+    return titans
+  }
+
+  /** 查找坐标点命中的场上泰坦（多艘重叠时取圆心最近的一艘） */
+  findLanceOriginTitanAt(worldX, worldY) {
+    if (!Number.isFinite(worldX + worldY)) return null
+    let hit = null
+    let bestDist = Infinity
+    for (const body of this.shipBodies.values()) {
+      if (body.plugin.shipTier !== TITAN_TIER) continue
+      const d = Math.hypot(worldX - body.position.x, worldY - body.position.y)
+      const r = (body.circleRadius || 56) + 6
+      if (d <= r && d < bestDist) {
+        bestDist = d
+        hit = body
+      }
+    }
+    return hit
+  }
+
+  /** 手动指定场上哪艘泰坦作为末日武器发射点 */
+  selectLanceOriginTitan(titanOrId) {
+    const id = typeof titanOrId === 'number' ? titanOrId : titanOrId?.id
+    if (typeof id !== 'number') return false
+    const body = this.shipBodies.get(id)
+    if (!body || body.plugin.shipTier !== TITAN_TIER) return false
+    const changed = this.lanceOriginId !== body.id
+    this.lanceOriginId = body.id
+    if (changed) this._emitStateChange()
+    return changed
+  }
+
+  /** 查找场上用于发射末日武器的泰坦（优先返回玩家选中的泰坦，否则取最新合成的那艘） */
   findLanceOriginTitan(exclude = null) {
+    if (this.lanceOriginId != null) {
+      const selected = this.shipBodies.get(this.lanceOriginId)
+      if (selected && selected !== exclude && selected.plugin.shipTier === TITAN_TIER) {
+        return selected
+      }
+    }
     let best = null
     for (const body of this.shipBodies.values()) {
       if (body !== exclude && body.plugin.shipTier === TITAN_TIER) {
@@ -638,6 +701,9 @@ export class TitanDropEngine {
           best = body
         }
       }
+    }
+    if (!exclude) {
+      this.lanceOriginId = best ? best.id : null
     }
     return best
   }
@@ -1079,7 +1145,6 @@ export class TitanDropEngine {
   /** 判断某艘舰船是否处于当前末日武器命中区域（长枪直线走廊 / 玻色 50° 扇形 / 扫射 100° 扇形） */
   isBodyInDoomsdayArea(body, originId, ox, oy, angle, weaponType) {
     if (body.id === originId) return false
-    if (weaponType === 'boson' && body.plugin.shipTier >= TITAN_TIER) return false
     const vx = body.position.x - ox
     const vy = body.position.y - oy
     const r = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
@@ -1126,15 +1191,16 @@ export class TitanDropEngine {
 
     for (const body of targets) {
       const tier = body.plugin.shipTier
-      if (isBoson && tier >= TITAN_TIER) continue
       const ship = getShipConfig(tier)
       const isCapital = tier >= CAPITAL_MIN_TIER
       const damage = isBoson
-        ? tier === 9
-          ? GAME_CONFIG.BOSON_SUPERCARRIER_DAMAGE
-          : isCapital
-            ? GAME_CONFIG.BOSON_CAPITAL_DAMAGE
-            : GAME_CONFIG.BOSON_SUBCAP_DAMAGE
+        ? tier >= TITAN_TIER
+          ? GAME_CONFIG.BOSON_TITAN_DAMAGE
+          : tier === 9
+            ? GAME_CONFIG.BOSON_SUPERCARRIER_DAMAGE
+            : isCapital
+              ? GAME_CONFIG.BOSON_CAPITAL_DAMAGE
+              : GAME_CONFIG.BOSON_SUBCAP_DAMAGE
         : isCapital
           ? GAME_CONFIG.LANCE_CAPITAL_DAMAGE
           : GAME_CONFIG.LANCE_SUBCAP_DAMAGE
@@ -1383,25 +1449,47 @@ export class TitanDropEngine {
         const isTitan = newTier === TITAN_TIER
 
         if (newTier === CAPITAL_MIN_TIER && this.carrierEnabled) {
-          this.strikeCharges++
-          this.bannerText = '小旗舰就绪 · 定点击毁 +1'
+          const strikeFull = this.strikeCharges >= GAME_CONFIG.MAX_STRIKE_CHARGES
+          this.strikeCharges = Math.min(GAME_CONFIG.MAX_STRIKE_CHARGES, this.strikeCharges + 1)
+          this.bannerText = strikeFull
+            ? `小旗舰就绪 · 定点击毁已满（${GAME_CONFIG.MAX_STRIKE_CHARGES}/${GAME_CONFIG.MAX_STRIKE_CHARGES}）快使用`
+            : '小旗舰就绪 · 定点击毁 +1'
           this.bannerMaxMs = this.bannerLifeMs = 2000
         }
         if (newTier === 9 && this.carrierEnabled) {
-          this.carrierCharges = Math.min(4, this.carrierCharges + 1)
-          this.bannerText = '大航就绪 · 铁骑轰炸 +1'
+          const carrierFull = this.carrierCharges >= GAME_CONFIG.MAX_CARRIER_CHARGES
+          this.carrierCharges = Math.min(GAME_CONFIG.MAX_CARRIER_CHARGES, this.carrierCharges + 1)
+          this.bannerText = carrierFull
+            ? `大航就绪 · 铁骑轰炸已满（${GAME_CONFIG.MAX_CARRIER_CHARGES}/${GAME_CONFIG.MAX_CARRIER_CHARGES}）快使用`
+            : '大航就绪 · 铁骑轰炸 +1'
           this.bannerMaxMs = this.bannerLifeMs = 2200
         }
         if (isTitan) {
+          const boostEnabled = this._isProductionBoostEnabled()
+          const prevProdStage = getProductionStage(this.titanCount, boostEnabled)
           this.titanCount += 1
+          const nextProdStage = getProductionStage(this.titanCount, boostEnabled)
+          const prodUpgraded =
+            nextProdStage && nextProdStage.stage !== prevProdStage?.stage ? nextProdStage : null
+          if (prodUpgraded) {
+            if (this.currentTier < prodUpgraded.minTier) {
+              this.currentTier = this._pickDropTier()
+              this.aimX = this.clampXForTier(this.aimX, this.currentTier)
+            }
+            if (this.nextTier < prodUpgraded.minTier) {
+              this.nextTier = this._pickDropTier()
+            }
+          }
           const verCfg = getGameVersion(this.versionId)
+          const lanceFull =
+            verCfg.features.enableTitanWeapons && this.lanceCharges >= GAME_CONFIG.MAX_LANCE_CHARGES
           if (verCfg.features.enableTitanWeapons) {
-            this.lanceCharges += 1
+            this.lanceCharges = Math.min(GAME_CONFIG.MAX_LANCE_CHARGES, this.lanceCharges + 1)
           }
           if (verCfg.features.enableGtfo && getDifficultyMode(this.difficultyId).allowShake) {
             this.shakeCharges += 1
           }
-          this._spawnTitanCelebration(spawned.position.x, spawned.position.y)
+          this._spawnTitanCelebration(spawned.position.x, spawned.position.y, lanceFull, prodUpgraded)
           this.callbacks.onTitanForged?.({
             titanCount: this.titanCount,
             score: this.score,
@@ -1548,17 +1636,21 @@ export class TitanDropEngine {
     }
   }
 
-  _spawnTitanCelebration(x, y) {
+  _spawnTitanCelebration(x, y, lanceFull = false, prodUpgraded = null) {
     const titanShip = getShipConfig(TITAN_TIER)
     const verCfg = getGameVersion(this.versionId)
     this.flashColor = '#facc15'
     this.flashAlpha = 0.84
     this.shakeIntensity = 13
-    this.bannerText = verCfg.features.enableTitanWeapons
-      ? `👑 第 ${this.titanCount} 艘泰坦 · 末日 +1 · 振荡 +1`
-      : `👑 泰坦装配完成！已合出第 ${this.titanCount} 艘泰坦`
-    this.bannerMaxMs = 2800
-    this.bannerLifeMs = 2800
+    this.bannerText = prodUpgraded
+      ? `🏭 ${prodUpgraded.stageName} · 起投升级 ${prodUpgraded.label}`
+      : verCfg.features.enableTitanWeapons
+        ? lanceFull
+          ? `👑 第 ${this.titanCount} 艘泰坦 · 末日已满（${GAME_CONFIG.MAX_LANCE_CHARGES}/${GAME_CONFIG.MAX_LANCE_CHARGES}）· 振荡 +1`
+          : `👑 第 ${this.titanCount} 艘泰坦 · 末日 +1 · 振荡 +1`
+        : `👑 泰坦装配完成！已合出第 ${this.titanCount} 艘泰坦`
+    this.bannerMaxMs = prodUpgraded ? 3400 : 2800
+    this.bannerLifeMs = this.bannerMaxMs
 
     for (let i = 0; i < 3; i++) {
       this.shockwaves.push({
@@ -2094,6 +2186,7 @@ export class TitanDropEngine {
         Boolean(this.findLanceOriginTitan()) &&
         !this.activeLance && !this.singleShots.length &&
         !this.isGameOver,
+      productionStage: getProductionStage(this.titanCount, this._isProductionBoostEnabled()),
       isGameOver: this.isGameOver,
       reviveUsed: this.reviveUsed,
       canRevive: this.isGameOver && !this.fleetFull && !this.reviveUsed,
@@ -2234,12 +2327,15 @@ export class TitanDropEngine {
     this.mergeCount = Math.max(0, Math.floor(Number(state.mergeCount) || 0))
     this.elapsedMs = Math.max(0, Math.round(Number(state.elapsedMs) || 0))
 
+    const prodStage = getProductionStage(this.titanCount, this._isProductionBoostEnabled())
+    const minDrop = prodStage ? prodStage.minTier : diffMode.minDropTier
+    const maxDrop = prodStage ? prodStage.maxTier : diffMode.maxDropTier
     const clampDropTier = (rawTier) => {
       const t = Math.floor(Number(rawTier))
-      if (Number.isInteger(t) && t >= diffMode.minDropTier && t <= diffMode.maxDropTier) {
+      if (Number.isInteger(t) && t >= minDrop && t <= maxDrop) {
         return t
       }
-      return pickRandomDropTier(this.rng, diffMode.id)
+      return this._pickDropTier()
     }
     this.currentTier = clampDropTier(state.currentTier)
     this.nextTier = clampDropTier(state.nextTier)
@@ -2276,8 +2372,13 @@ export class TitanDropEngine {
       this.shakeCharges = Math.max(0, Math.floor(state.shakeCharges))
     }
     if (this.carrierEnabled) {
-      this.strikeCharges = Number.isSafeInteger(state.strikeCharges) ? Math.max(0, state.strikeCharges) : 0
-      this.carrierCharges = Math.min(4, Math.max(0, Math.floor(Number(state.carrierCharges) || 0)))
+      this.strikeCharges = Number.isSafeInteger(state.strikeCharges)
+        ? Math.min(GAME_CONFIG.MAX_STRIKE_CHARGES, Math.max(0, state.strikeCharges))
+        : 0
+      this.carrierCharges = Math.min(
+        GAME_CONFIG.MAX_CARRIER_CHARGES,
+        Math.max(0, Math.floor(Number(state.carrierCharges) || 0)),
+      )
       const action = state.carrierAction
       if (action && action.kind === 'bomb' &&
           [action.x, action.y, action.origin?.x, action.origin?.y, action.elapsed].every(Number.isFinite) &&
@@ -2287,7 +2388,10 @@ export class TitanDropEngine {
       }
       this.carrierCooldown = Math.min(5000, Math.max(0, Number(state.carrierCooldown) || 0))
     }
-    this.lanceCharges = Math.max(0, Math.floor(Number(state.lanceCharges) || 0))
+    this.lanceCharges = Math.min(
+      GAME_CONFIG.MAX_LANCE_CHARGES,
+      Math.max(0, Math.floor(Number(state.lanceCharges) || 0)),
+    )
     this.reviveUsed = Boolean(state.reviveUsed)
     // Matter 在续盘时分配新 ID，按存档中的舰船顺序重建未结算的命中关系。
     if (getGameVersion(this.versionId).features.enableTitanWeapons) {
