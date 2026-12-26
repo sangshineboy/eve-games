@@ -86,7 +86,7 @@ export function clearAutosaveState(
   }
 }
 
-/** 读取当前选中的游戏版本偏好（默认 v2.0） */
+/** 读取当前选中的游戏版本偏好（默认 v2.1） */
 export function loadVersionPreference() {
   try {
     if (typeof localStorage === 'undefined') return CURRENT_VERSION_ID
@@ -187,9 +187,23 @@ export function loadBestRecord(difficultyId = DEFAULT_DIFFICULTY_ID) {
   }
 }
 
+const RECENT_RUNS_KEY = 'eve_titan_recent_runs_v1'
+
+export function loadRecentRuns() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(RECENT_RUNS_KEY) || '[]')
+    if (!Array.isArray(rows)) return []
+    return rows.filter(row => row && Number.isFinite(row.time) && Number.isFinite(row.score)
+      && Number.isFinite(row.titanCount) && Number.isFinite(row.maxTier)
+      && Number.isFinite(row.durationMs) && typeof row.versionId === 'string').slice(0, 3)
+  } catch {
+    return []
+  }
+}
+
 /**
  * 根据本局结算更新对应难度的历史最高记录
- * @param {{ score: number, titanCount: number, maxTier: number, difficultyId?: string }} summary
+ * @param {{ score: number, titanCount: number, maxTier: number, difficultyId?: string, factionId?: string, versionId?: string, durationMs?: number }} summary
  * @param {string} [difficultyId]
  */
 export function saveRunToRecord(summary, difficultyId) {
@@ -209,6 +223,17 @@ export function saveRunToRecord(summary, difficultyId) {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(getRecordKey(modeId), JSON.stringify(next))
+      const run = {
+        time: Date.now(),
+        difficultyId: modeId,
+        factionId: getFactionSkin(summary.factionId).id,
+        versionId: getGameVersion(summary.versionId).id,
+        score: Math.round(summary.score),
+        titanCount: summary.titanCount,
+        maxTier: summary.maxTier,
+        durationMs: summary.durationMs || 0,
+      }
+      localStorage.setItem(RECENT_RUNS_KEY, JSON.stringify([run, ...loadRecentRuns().slice(0, 2)]))
     }
   } catch {
     // 隐私模式或配额限制时忽略

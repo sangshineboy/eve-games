@@ -1,3 +1,4 @@
+import { drawCarrier } from './carrier-renderer.js'
 /**
  * 《合成大泰坦》HTML5 Canvas 深空科幻渲染器
  *
@@ -118,7 +119,7 @@ export class GameRenderer {
     this._drawDangerLine(ctx, W, engine, this._dilatedMs)
     if (engine.isLanceAiming) {
       this._drawLanceAimCorridor(ctx, engine, nowMs)
-    } else {
+    } else if (!engine.carrierAim) {
       this._drawAimGuide(ctx, engine, nowMs)
     }
     this._drawShips(ctx, engine, this._dilatedMs)
@@ -126,6 +127,7 @@ export class GameRenderer {
       this._drawActiveLance(ctx, engine, nowMs)
     }
     this._drawEffects(ctx, W, H, engine)
+    drawCarrier(ctx, engine, nowMs)
 
     ctx.restore()
   }

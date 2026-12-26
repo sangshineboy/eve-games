@@ -79,7 +79,7 @@
                   title="点击查看更新日志或切换 v1.0 怀旧版"
                   aria-label="查看版本更新日志与切换怀旧版"
                 >
-                  v2.0
+                  v2.1
                 </button>
               </div>
               <span class="brand-subtitle">EVE TITAN DROP // NEW EDEN</span>
@@ -161,11 +161,11 @@
         <section class="play-column" aria-label="舰船投放与合成区">
           <!-- 核心实时战况 HUD 条 -->
           <div class="hud-stats" role="status" aria-live="polite">
-            <div class="stat-card stat-card--isk">
-              <span class="stat-card__label">舰队估值 (ISK)</span>
+            <button type="button" class="stat-card stat-card--isk" data-records aria-haspopup="dialog">
+              <span class="stat-card__label">舰队估值 · <b class="record-link">战绩 ›</b></span>
               <strong id="hud-score" class="stat-card__value mono">0 ISK</strong>
               <span id="hud-best" class="stat-card__sub mono">历史最佳 0 ISK</span>
-            </div>
+            </button>
 
             <div class="stat-card stat-card--titan" id="titan-stat-card">
               <span class="stat-card__label">本局泰坦</span>
@@ -219,6 +219,12 @@
           </div>
 
           <div id="shake-bar" class="shake-bar" hidden>
+            <div id="carrier-panel" hidden>
+              <div id="carrier-status"></div>
+              <div class="carrier-controls">
+                <button type="button" data-carrier="bomb">铁骑轰炸</button>
+              </div>
+            </div>
             <div id="shake-row-gtfo" class="weapon-row" hidden>
               <button
                 id="btn-shake"
@@ -322,6 +328,7 @@
           <div class="tactical-notes">
             <h3 class="tactical-notes__title">新伊甸战术须知</h3>
             <ul>
+              <li class="carrier-guide"><strong>v2.1 超级航母</strong>：每合成一艘大航获得 1 次轰炸充能（上限 3，冷却 5 秒）。点击铁骑轰炸后拖动瞄准，松手发射，再点按钮取消。瞄准时暂停越线倒计时。铁骑轰炸清除 Lv.0～3 并对驱逐舰造成 50 点伤害。</li>
               <li><strong>双档难度模式</strong>：简单版（Lv.1 新手船起投 · 引力振荡器初始 5 次/12s 冷却）、中等版（Lv.0 太空舱起投 · 引力振荡器初始 3 次/18s 冷却），合出泰坦均补充 +1 次。</li>
               <li><strong>低结构警报</strong>：堆叠超过红色警戒线持续 2.5 秒将触发爆蛋结算。</li>
               <li><strong>TiDi 时间膨胀</strong>：在场满 20 艘从 90% 起随舰船增多逐步降至 10%（满 50 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
@@ -409,6 +416,7 @@
         <div class="tactical-notes">
           <h3 class="tactical-notes__title">新伊甸战术须知（游戏机制）</h3>
           <ul>
+            <li class="carrier-guide"><strong>v2.1 超级航母</strong>：每合成一艘大航获得 1 次轰炸充能（上限 3，冷却 5 秒）。点击铁骑轰炸后拖动瞄准，松手发射，再点按钮取消。瞄准时暂停越线倒计时。铁骑轰炸清除 Lv.0～3 并对驱逐舰造成 50 点伤害。</li>
               <li><strong>双档难度模式</strong>：简单版（Lv.1 新手船起投 · 引力振荡器初始 5 次/12s 冷却）、中等版（Lv.0 太空舱起投 · 引力振荡器初始 3 次/18s 冷却），合出泰坦均补充 +1 次。</li>
             <li><strong>低结构警报</strong>：堆叠超过红色警戒线持续 2.5 秒将触发爆蛋结算。</li>
             <li><strong>TiDi 时间膨胀</strong>：在场满 20 艘从 90% 起随舰船增多逐步降至 10%（满 50 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
@@ -427,7 +435,7 @@
           <div class="km-header__top">
             <span class="km-badge mono">KILL REPORT // 击毁报告</span>
             <div class="km-header__meta">
-              <span id="km-version" class="km-version-pill mono">v2.0</span>
+              <span id="km-version" class="km-version-pill mono">v2.1</span>
               <span id="km-time" class="km-time mono">YC128.12.25 19:59</span>
             </div>
           </div>
@@ -461,7 +469,7 @@
           </div>
           <div class="km-stat km-stat--wide">
             <div class="km-stat__row">
-              <span class="km-stat__label">本机历史最高记录</span>
+              <button type="button" data-records class="record-link" aria-haspopup="dialog">本机战绩 ›</button>
               <span id="km-new-record" class="new-record-pill mono" hidden>NEW RECORD!</span>
             </div>
             <strong id="km-best" class="km-stat__val mono">0 艘泰坦 · 0 ISK</strong>
@@ -567,5 +575,12 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="/src/main.js"></script>
+    <dialog id="records" aria-labelledby="records-title">
+      <form method="dialog"><h2 id="records-title">本机战绩</h2><button aria-label="关闭战绩">×</button></form>
+      <h3>历史最高 · 各项独立统计</h3>
+      <div id="records-best"></div>
+      <h3>最近三局 · 全部难度</h3>
+      <div id="records-recent"></div>
+    </dialog>
   </body>
 </html>

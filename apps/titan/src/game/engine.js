@@ -1,3 +1,4 @@
+import { tickCarrier, weapons } from './carrier.js'
 /**
  * 《合成大泰坦》核心物理与规则引擎（基于 Matter.js）
  *
@@ -141,6 +142,11 @@ export class TitanDropEngine {
     this._shakeDirection = 1
 
     // 泰坦三末日武器状态（每合成 1 艘泰坦攒 1 发，可在长枪 / 玻色 / 扫射末日间任选发射）
+    this.carrierEnabled = Boolean(getGameVersion(this.versionId).features.enableCarrier)
+    this.carrierCharges = 0
+    this.carrierCooldown = 0
+    this.carrierAim = null
+    this.carrierAction = null
     this.lanceCharges = 0
     this.isLanceAiming = false
     /** @type {'lance' | 'boson' | 'reaper'} */
@@ -294,7 +300,7 @@ export class TitanDropEngine {
    * @returns {Matter.Body | null}
    */
   dropCurrentShip(overrideX) {
-    if (this.isGameOver || this.cooldownRemainingMs > 0) {
+    if (this.carrierAim || this.isGameOver || this.cooldownRemainingMs > 0) {
       return null
     }
 
@@ -366,7 +372,7 @@ export class TitanDropEngine {
       !verCfg.features.enableGtfo ||
       !diffMode.allowShake ||
       this.isGameOver ||
-      this.shakeCharges <= 0 ||
+      this.carrierAim || this.carrierAction || this.shakeCharges <= 0 ||
       this.shakeCooldownMs > 0 ||
       this.shipBodies.size === 0
     ) {
@@ -603,7 +609,7 @@ export class TitanDropEngine {
     if (
       !verCfg.features.enableTitanWeapons ||
       this.isGameOver ||
-      this.lanceCharges <= 0 ||
+      this.carrierAim || this.carrierAction || this.lanceCharges <= 0 ||
       this.activeLance ||
       !this.findLanceOriginTitan()
     ) {
@@ -639,7 +645,7 @@ export class TitanDropEngine {
     if (
       !verCfg.features.enableTitanWeapons ||
       this.isGameOver ||
-      this.lanceCharges <= 0 ||
+      this.carrierAim || this.carrierAction || this.lanceCharges <= 0 ||
       this.activeLance
     ) {
       return false
@@ -1195,6 +1201,7 @@ export class TitanDropEngine {
     if (this.isGameOver) return
 
     this.elapsedMs += dt
+    if (this.carrierEnabled) tickCarrier(this, dt)
 
     if (this.cooldownRemainingMs > 0) {
       this.cooldownRemainingMs = Math.max(0, this.cooldownRemainingMs - dt)
@@ -1296,6 +1303,9 @@ export class TitanDropEngine {
         this.score += newShip.score
         const isTitan = newTier === TITAN_TIER
 
+        if (newTier === 9 && this.carrierEnabled) {
+          this.carrierCharges = Math.min(3, this.carrierCharges + 1)
+        }
         if (isTitan) {
           this.titanCount += 1
           const verCfg = getGameVersion(this.versionId)
@@ -1536,7 +1546,7 @@ export class TitanDropEngine {
       this.dangerElapsedMs = 0
     } else if (hasBreach) {
       this.dangerStatus = 'breach'
-      this.dangerElapsedMs += dt
+      if (!this.carrierAim) this.dangerElapsedMs += dt
     } else if (hasWarning) {
       this.dangerStatus = 'warning'
       this.dangerElapsedMs = Math.max(0, this.dangerElapsedMs - dt * 1.4)
@@ -1704,6 +1714,9 @@ export class TitanDropEngine {
         !this.isGameOver,
       lanceCharges: enableTitanWeapons ? this.lanceCharges : 0,
       hasTitanOnBoard: Boolean(this.findLanceOriginTitan()),
+      carrierCharges: this.carrierCharges,
+      carrierCooldown: this.carrierCooldown,
+      carrierEnabled: this.carrierEnabled,
       isLanceAiming: enableTitanWeapons && this.isLanceAiming,
       lanceAimWeapon: this.lanceAimWeapon,
       lanceActive: Boolean(this.activeLance),
@@ -1750,6 +1763,7 @@ export class TitanDropEngine {
     for (const body of this.shipBodies.values()) {
       ships.push({
         tier: body.plugin.shipTier,
+        bombHit: this.carrierAction?.damaged?.has(body),
         hp: typeof body.plugin.hp === 'number' ? Math.round(body.plugin.hp) : undefined,
         x: round2(body.position.x),
         y: round2(body.position.y),
@@ -1774,6 +1788,9 @@ export class TitanDropEngine {
       elapsedMs: Math.round(this.elapsedMs),
       shakeCooldownMs: Math.round(this.shakeCooldownMs),
       shakeCharges: this.shakeCharges,
+      carrierCharges: this.carrierCharges,
+      carrierCooldown: this.carrierCooldown,
+      carrierAction: this.carrierAction && { ...this.carrierAction, damaged: undefined },
       lanceCharges: this.lanceCharges,
       ships,
       savedAt: new Date().toISOString(),
@@ -1808,6 +1825,7 @@ export class TitanDropEngine {
         return false
       }
       validShips.push({
+        bombHit: item.bombHit === true,
         tier,
         hp: Number.isFinite(Number(item.hp)) ? Number(item.hp) : undefined,
         x,
@@ -1844,8 +1862,10 @@ export class TitanDropEngine {
     )
 
     let highestTier = Math.max(diffMode.minDropTier, Math.min(SHIPS.length - 1, Math.floor(Number(state.maxTier) || 0)))
+    const damaged = new Set()
     for (const s of validShips) {
       const body = this.spawnShipBody(s.tier, s.x, s.y, { isFromMerge: true, hp: s.hp })
+      if (s.bombHit) damaged.add(body)
       Body.setAngle(body, s.angle)
       // 恢复时轻度衰减初速度，避免棋盘瞬间弹跳
       Body.setVelocity(body, {
@@ -1867,6 +1887,17 @@ export class TitanDropEngine {
     )
     if (typeof state.shakeCharges === 'number' && Number.isFinite(state.shakeCharges)) {
       this.shakeCharges = Math.max(0, Math.floor(state.shakeCharges))
+    }
+    if (this.carrierEnabled) {
+      this.carrierCharges = Math.min(3, Math.max(0, Math.floor(Number(state.carrierCharges) || 0)))
+      const action = state.carrierAction
+      if (action && Object.hasOwn(weapons, action.kind) &&
+          [action.x, action.y, action.origin?.x, action.origin?.y, action.elapsed].every(Number.isFinite) &&
+          action.elapsed >= 0 && action.elapsed < weapons[action.kind].duration &&
+          Number.isInteger(action.impacts) && action.impacts >= 0 && action.impacts <= 6) {
+        this.carrierAction = { ...action, damaged }
+      }
+      this.carrierCooldown = Math.min(5000, Math.max(0, Number(state.carrierCooldown) || 0))
     }
     this.lanceCharges = Math.max(0, Math.floor(Number(state.lanceCharges) || 0))
     // 续盘瞬间清零越线累计计时，留给玩家完整的反应时间

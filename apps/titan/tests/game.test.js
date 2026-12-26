@@ -333,8 +333,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
   })
 
   it('版本注册表与 v1.0 初代怀旧版模式：关闭主动末日与引力振荡，结算摘要携带版本号', () => {
-    expect(CURRENT_VERSION_ID).toBe('2.0')
-    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.0', '1.0'])
+    expect(CURRENT_VERSION_ID).toBe('2.1')
+    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.1', '2.0', '1.0'])
     expect(getGameVersion('1.0').isLegacy).toBe(true)
 
     const v1Engine = new TitanDropEngine({

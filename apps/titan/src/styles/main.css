@@ -2382,3 +2382,90 @@ html[data-theme='light'] .version-switch-btn:disabled {
   color: #065f46;
   border-color: #10b981;
 }
+
+
+#carrier-panel {
+  width: 100%;
+  color: #9cd9fa;
+  font-size: 12px;
+  text-align: center;
+}
+.carrier-controls {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 5px;
+  margin-top: 4px;
+}
+.carrier-controls button {
+  color: var(--weapon);
+  background: #101c2b;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  cursor: pointer;
+  min-height: 34px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.carrier-controls button:disabled { opacity: .62; cursor: default; }
+.carrier-controls button[aria-pressed="true"] { background: var(--weapon); color: #091323; }
+.carrier-busy .weapon-row { pointer-events: none; opacity: .45; }
+
+.stat-card--isk { cursor: pointer; text-align: left; font-family: inherit; }
+.stat-card--isk:hover { border-color: #38bdf8; }
+.record-link {
+  background: transparent;
+  border: 0;
+  color: var(--text-main);
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.faction-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.faction-pill svg {
+  width: 15px; height: 15px; flex: none;
+  stroke: var(--pill-accent); fill: none; stroke-width: 1.8;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+.faction-pill.is-active svg { stroke: currentColor; }
+#carrier-panel:not([hidden]) {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+#carrier-panel .carrier-controls { display: block; margin: 0; flex: none; }
+.carrier-controls button { padding: 0 15px; }
+#records {
+  box-sizing: border-box;
+  width: min(420px, 94vw);
+  max-height: 88dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border: 1px solid var(--border-cyan);
+  border-radius: 16px;
+  font-size: 13px;
+}
+#records::backdrop { background: #020913cc; backdrop-filter: blur(5px); }
+#records form { display: flex; justify-content: space-between; align-items: center; }
+#records h2 { font-size: 19px; margin: 0; }
+#records h3 { margin: 15px 0 7px; font-size: 13px; opacity: .85; }
+#records form button {
+  border-radius: 50%; border: 1px solid var(--border-cyan);
+  background: transparent; color: inherit; font-size: 22px;
+  width: 36px; height: 36px; cursor: pointer;
+}
+#records-best > div, #records-recent > div {
+  display: grid; gap: 5px; margin-top: 6px; padding: 10px;
+  border-radius: 8px; background: #38bdf813; line-height: 1.4; overflow-wrap: anywhere;
+}
+#records-best > div { background: #facc1515; }
+#records span { font-size: 12px; opacity: .78; }
+@media (max-width: 600px) {
+  .seg-pills--faction .faction-pill { gap: 2px; padding-inline: 2px; }
+  .faction-pill svg { width: 11px; height: 11px; }
+  #carrier-status { font-size: 11px; }
+  .carrier-controls button { padding: 0 8px; }
+}

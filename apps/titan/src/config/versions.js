@@ -6,17 +6,29 @@
  * - 历史版本通过 `features` 开关保留真实可游玩的怀旧规则，方便玩家随时切回喜爱的经典版本。
  */
 
-export const CURRENT_VERSION_ID = '2.0'
+export const CURRENT_VERSION_ID = '2.1'
 
 export const GAME_VERSIONS = [
+  {
+    id: '2.1', tag: 'v2.1', shortTag: 'v2.1',
+    title: 'v2.1 · 超级航母武器版', badgeLabel: '当前最新',
+    releaseDate: '2026-12-26', isCurrent: true, isLegacy: false,
+    summary: '合成大航解锁铁骑轰炸，保留 v2.0 的投放和难度参数。',
+    highlights: [
+      '每艘大航提供 1 次轰炸充能，上限 3 次，冷却 5 秒。合成泰坦后仍可使用。',
+      '点击舰队估值查看本机最近三局和各难度历史最高战绩。',
+      '铁骑轰炸派出 3 架重型铁骑投下 6 枚炸弹，清除 Lv.0～3，驱逐舰受到 50 点伤害，轰炸不计分。',
+    ],
+    features: { enableCarrier: true, enableGtfo: true, enableTitanWeapons: true, enableShipHp: true, tidiMaxShipCount: 50 },
+  },
   {
     id: '2.0',
     tag: 'v2.0',
     shortTag: 'v2.0',
     title: 'v2.0 · 末日军械版',
-    badgeLabel: '当前最新',
+    badgeLabel: '末日军械',
     releaseDate: '2026-12-26',
-    isCurrent: true,
+    isCurrent: false,
     isLegacy: false,
     summary: '实装四大泰坦末日武器与舰船血量系统，等级正式规范为 Lv.0 太空舱 ～ Lv.10 泰坦。',
     highlights: [

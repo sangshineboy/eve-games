@@ -3,14 +3,14 @@
     "slug": "titan",
     "title": "合成大泰坦",
     "englishTitle": "EVE TITAN DROP",
-    "tagline": "物理合成 11 级新伊甸战舰，从太空舱一路手搓泰坦；支持双档难度、泰坦末日武器、五大阵营真船涂装、90%→10% TiDi 与 QQ 群战损海报。",
+    "tagline": "物理合成 11 级新伊甸战舰，从太空舱一路手搓泰坦；支持双档难度、大航铁骑轰炸与泰坦末日武器、五大阵营真船涂装、90%→10% TiDi 与 QQ 群战损海报。",
     "path": "./titan/",
     "status": "live",
     "badge": "HOT · 物理合成",
     "accent": "#facc15",
     "coverTypeId": 11567,
     "tags": ["物理合成", "休闲摸鱼", "QQ群挑战"],
-    "meta": ["v2.0 · 末日军械", "五大阵营真船", "自动续盘"]
+    "meta": ["v2.1 · 大航武器", "五大阵营真船", "自动续盘"]
   },
   {
     "slug": "silhouette",

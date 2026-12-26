@@ -1,3 +1,4 @@
+import { aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -56,6 +57,7 @@ import {
   clearAutosaveState,
   loadAutosaveState,
   loadBestRecord,
+  loadRecentRuns,
   loadDifficultyPreference,
   loadFactionPreference,
   loadVersionPreference,
@@ -67,6 +69,9 @@ import {
 } from './utils/storage.js'
 
 const $ = (id) => document.getElementById(id)
+
+const carrierButtons = Array.from(document.querySelectorAll('[data-carrier]'))
+  .filter(btn => btn instanceof HTMLButtonElement)
 
 const els = {
   challengeBanner: $('challenge-banner'),
@@ -346,6 +351,13 @@ function renderDifficultySwitcher() {
 }
 
 /** 渲染顶部一键切换阵营皮肤按钮组 */
+const insignia = {
+  classic: 'M10 1l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
+  amarr: 'M2 15Q10 -8 18 15L10 5Z M10 9v10M6 14h8',
+  caldari: 'M2 4h16v5H8v4h10v3H2z M12 6v8',
+  gallente: 'M16 5a8 8 0 1 0 1 9l-6-4 7-1M5 10a5 5 0 0 1 8-4',
+  minmatar: 'M2 3l8 6 8-6-4 11-4 4-4-4z M10 2v16M3 10h14',
+}
 function renderFactionSwitcher() {
   if (!els.factionSwitcher) return
   els.factionSwitcher.innerHTML = FACTION_SKINS.map((skin) => {
@@ -359,7 +371,7 @@ function renderFactionSwitcher() {
         data-faction="${skin.id}"
         style="--pill-accent: ${skin.accent}"
         title="${skin.name} · ${skin.subtitle}"
-      >${skin.shortName}</button>
+      ><svg aria-hidden="true" viewBox="0 0 20 20"><path d="${insignia[skin.id]}"/></svg>${skin.shortName}</button>
     `
   }).join('')
 }
@@ -516,6 +528,8 @@ function syncMuteButton() {
 
 /** 同步 HUD 实时数据、TiDi 状态与警戒框样式 */
 function syncHud(snapshot) {
+  $('carrier-panel').hidden = !snapshot.carrierEnabled || snapshot.isLanceAiming
+  document.querySelectorAll('.carrier-guide').forEach(el => el.toggleAttribute('hidden', !snapshot.carrierEnabled))
   els.hudScore.textContent = formatIsk(snapshot.score)
   els.hudBest.textContent = `历史最佳 ${formatIsk(bestRecord.bestScore)}`
   els.hudTitans.textContent = `${snapshot.titanCount} 艘`
@@ -668,7 +682,7 @@ function openKillmailModal(summary) {
   renderer.render(engine, performance.now())
 
   const { record, isNewScoreRecord, isNewTitanRecord } = saveRunToRecord(
-    summary,
+    { ...summary, factionId: activeFactionId },
     activeDifficultyId
   )
   bestRecord = record
@@ -800,6 +814,7 @@ const engine = new TitanDropEngine({
     }
   },
   onMerge: ({ newTier, combo, isTitan }) => {
+    if (newTier === 9 && engine.carrierEnabled) showToast('超级航母就绪 · 大航武器充能 ×' + engine.carrierCharges, 2200)
     if (!isTitan) {
       sound.playMerge(newTier, combo)
     }
@@ -890,6 +905,20 @@ const engine = new TitanDropEngine({
 function bindCanvasPointerControls() {
   const canvas = els.canvas
 
+  const moveTarget = e => {
+    const pt = renderer.clientToWorld(e.clientX, e.clientY)
+    aimCarrier(engine, engine.carrierAim.kind, pt.x, pt.y)
+  }
+  for (const btn of carrierButtons) {
+    const kind = btn.dataset.carrier
+    btn.style.setProperty('--weapon', weapons[kind].color)
+    btn.title = weapons[kind].hint
+    btn.onclick = () => {
+      sound.unlock()
+      if (engine.carrierAim?.kind === kind) engine.carrierAim = null
+      else aimCarrier(engine,kind,210,350)
+    }
+  }
   canvas.addEventListener('pointerdown', (e) => {
     if (engine.isGameOver) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
@@ -903,6 +932,7 @@ function bindCanvasPointerControls() {
       // 部分移动端 WebView 可能不支持 capture，安全忽略
     }
 
+    if (engine.carrierAim) return moveTarget(e)
     if (engine.isLanceAiming) {
       const pt = renderer.clientToWorld(e.clientX, e.clientY)
       engine.setLanceAimTarget(pt.x, pt.y)
@@ -914,6 +944,10 @@ function bindCanvasPointerControls() {
   })
 
   canvas.addEventListener('pointermove', (e) => {
+    if (engine.carrierAim) {
+      if (e.pointerType === 'mouse' || activePointerId === e.pointerId) moveTarget(e)
+      return
+    }
     if (engine.isGameOver) return
     if (engine.isLanceAiming) {
       if (e.pointerType === 'mouse' || activePointerId === e.pointerId) {
@@ -943,6 +977,16 @@ function bindCanvasPointerControls() {
     } catch {
       // ignore
     }
+    if (engine.carrierAim) {
+      if (shouldDrop) {
+        moveTarget(e)
+        if (fireCarrier(engine)) {
+          sound.playDoomsdayCharge(0.5, 1.2)
+          scheduleAutosave(3100)
+        }
+      }
+      return
+    }
     if (engine.isLanceAiming) {
       if (shouldDrop && !engine.isGameOver) {
         const pt = renderer.clientToWorld(e.clientX, e.clientY)
@@ -963,6 +1007,11 @@ function bindCanvasPointerControls() {
 
   // 键盘无障碍辅助操作（左右方向键 / A D 微调瞄准，空格/回车投放）
   window.addEventListener('keydown', (e) => {
+    if (recordsDialog.open) return
+    if (engine.carrierAim && e.key === 'Escape') {
+      engine.carrierAim = null
+      return
+    }
     if (e.key === 'Escape' && engine.isLanceAiming) {
       engine.toggleLanceAiming(false)
       showToast('已取消长枪末日武器瞄准', 1300)
@@ -1027,7 +1076,44 @@ function performGravityShake() {
 }
 
 /** 绑定顶部按钮与弹窗交互 */
+const recordsDialog = /** @type {HTMLDialogElement} */ ($('records'))
+
+function showRecords() {
+  const best = $('records-best')
+  const recent = $('records-recent')
+  best.replaceChildren()
+  recent.replaceChildren()
+  function addRow(parent, title, details) {
+    const row = document.createElement('div')
+    const heading = document.createElement('strong')
+    const sub = document.createElement('span')
+    heading.textContent = title
+    sub.textContent = details
+    row.append(heading, sub)
+    parent.append(row)
+  }
+  for (const mode of DIFFICULTY_MODES) {
+    const record = loadBestRecord(mode.id)
+    addRow(best, mode.name + ' · ' + formatIsk(record.bestScore),
+      '单局最多 ' + record.bestTitans + ' 艘泰坦 · 最高 Lv.' + record.bestTier + ' · 共 ' + record.totalGames + ' 局')
+  }
+  const runs = loadRecentRuns()
+  if (!runs.length) recent.textContent = '完成一局后，这里会显示结算记录。'
+  for (const run of runs) {
+    const date = new Date(run.time).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+    const mode = getDifficultyMode(run.difficultyId).shortName
+    const faction = getFactionSkin(run.factionId).shortName
+    addRow(recent, mode + ' · ' + formatIsk(run.score) + ' · 泰坦 ×' + run.titanCount,
+      date + ' · v' + run.versionId + ' · ' + faction + ' · Lv.' + run.maxTier + ' · ' + Math.round(run.durationMs/1000) + ' 秒')
+  }
+  recordsDialog.showModal()
+}
+
 function bindUiEvents() {
+  document.querySelectorAll('[data-records]').forEach(btn => btn.addEventListener('click', showRecords))
+  recordsDialog.onclick = e => {
+    if (e.target === recordsDialog && !recordsDialog.matches(':hover')) recordsDialog.close()
+  }
   // 在子路径 /titan/ 下直接返回游戏大厅 ../；单独跑 dev:titan 根路径时回跳线上大厅
   const inSubpath = window.location.pathname.includes('/titan')
   els.mainSiteLink.href = inSubpath
@@ -1430,6 +1516,29 @@ void fetchGamePlayCount('titan', { officialOrigin: SITE_COMPLIANCE.siteUrl }).th
   if (stats) renderGlobalPlays(stats)
 })
 
+let carrierKey = ''
+function updateCarrierPanel() {
+  const cd = Math.ceil(engine.carrierCooldown/1000)
+  const aim = engine.carrierAim?.kind
+  const busy = engine.carrierAction?.kind
+  const count = engine.carrierCharges
+  const ready = count && Boolean(carrierOrigin(engine))
+  const key = [engine.versionId,cd,aim,busy,count,ready,engine.isGameOver,Boolean(engine.activeLance)].join('/')
+  if (key === carrierKey) return
+  carrierKey = key
+  const blocked = Boolean(aim || busy)
+  $('shake-bar').classList.toggle('carrier-busy', blocked)
+  for (const row of els.shakeBar.querySelectorAll('.weapon-row')) row.toggleAttribute('inert', blocked)
+  if (!engine.carrierEnabled) return
+  const status = aim ? weapons[aim].hint+' · 松手发射 / 再点取消' :
+    busy ? weapons[busy].name+'执行中' : !ready ? '合成大航解锁' : cd ? '冷却 '+cd+'s' : '点击铁骑轰炸后拖动瞄准'
+  $('carrier-status').textContent = '大航 ×'+count+'  ·  '+status
+  for(const btn of carrierButtons){
+    btn.disabled = !ready || cd > 0 || engine.isGameOver || Boolean(engine.activeLance)
+    btn.setAttribute('aria-pressed', String(btn.dataset.carrier === aim))
+  }
+}
+
 // 暴露只读调试挂钩，便于本地自动化验证（不影响正常玩家体验）
 if (typeof window !== 'undefined') {
   window.__EVE_TITAN_DEBUG__ = {
@@ -1453,7 +1562,8 @@ let lastFrameMs = performance.now()
 function frameLoop(nowMs) {
   const deltaMs = nowMs - lastFrameMs
   lastFrameMs = nowMs
-  engine.step(deltaMs)
+  if (!recordsDialog.open) engine.step(deltaMs)
+  updateCarrierPanel()
   renderer.render(engine, nowMs)
   requestAnimationFrame(frameLoop)
 }
