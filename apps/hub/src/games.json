@@ -3,14 +3,14 @@
     "slug": "titan",
     "title": "合成大泰坦",
     "englishTitle": "EVE TITAN DROP",
-    "tagline": "物理合成 11 级新伊甸战舰，从太空舱一路手搓泰坦；支持三档难度（简单版可摇一摇救场）、五大阵营真船涂装、90%→10% TiDi 与 QQ 群战损海报。",
+    "tagline": "物理合成 11 级新伊甸战舰，从太空舱一路手搓泰坦；支持双档难度、泰坦末日武器、五大阵营真船涂装、90%→10% TiDi 与 QQ 群战损海报。",
     "path": "./titan/",
     "status": "live",
-    "badge": "v1.0 · 物理合成",
+    "badge": "HOT · 物理合成",
     "accent": "#facc15",
     "coverTypeId": 11567,
     "tags": ["物理合成", "休闲摸鱼", "QQ群挑战"],
-    "meta": ["三档难度 · 简单摇一摇", "五大阵营真船", "自动续盘"]
+    "meta": ["v2.0 · 末日军械", "五大阵营真船", "自动续盘"]
   },
   {
     "slug": "silhouette",
@@ -29,7 +29,7 @@
     "slug": "jita-run",
     "title": "吉他 4-4 货舰突围",
     "englishTitle": "JITA UNDOCK RUN",
-    "tagline": "驾驶满载高价值货柜的货舰冲出吉他 4-4 空间站，把握秒跳窗口躲避强暴团催化剂齐射，活着把货运出高安。",
+    "tagline": "驾驶满载高价值货柜的货舰冲出吉他 4-4 空间站，把握秒跳窗口躲避强拆党催化剂齐射，活着把货运出高安。",
     "path": "./jita-run/",
     "status": "coming_soon",
     "badge": "规划中",

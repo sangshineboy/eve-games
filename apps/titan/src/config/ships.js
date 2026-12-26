@@ -25,22 +25,54 @@ export const GAME_CONFIG = {
   DANGER_WARNING_MARGIN: 34,
   /** 超过警戒线停留多久判定 Game Over（毫秒） */
   GAME_OVER_DELAY_MS: 2500,
-  /** 投放冷却时间（毫秒），防止连点鬼畜 */
-  DROP_COOLDOWN_MS: 500,
+  /** 投放冷却时间（毫秒），防止连点鬼畜同时保持后期流畅节奏 */
+  DROP_COOLDOWN_MS: 250,
   /** 投放后保护期（毫秒），避免刚落下经过警戒线时误触发警报 */
   DROP_GRACE_MS: 950,
-  /** 随机投放的最大舰船索引（0~4 对应 Lv.1 逃生舱 ~ Lv.5 驱逐舰） */
+  /** 随机投放的最大舰船索引（0~4 对应 Lv.0 逃生舱 ~ Lv.4 驱逐舰） */
   MAX_DROP_TIER: 4,
   /** 开始触发 TiDi（90%）的场上舰船数量阈值 */
-  TIDI_START_SHIP_COUNT: 10,
-  /** 降至最低 TiDi（10%）的场上舰船数量阈值（10~30 艘每增 1 艘降 4%，满 30 艘达到 10% 子弹时间） */
-  TIDI_MAX_SHIP_COUNT: 30,
+  TIDI_START_SHIP_COUNT: 20,
+  /** 降至最低 TiDi（10%）的场上舰船数量阈值（20~50 艘平滑降至 10% 子弹时间） */
+  TIDI_MAX_SHIP_COUNT: 50,
   /** TiDi 90% 时的物理时间流速 */
   TIDI_MAX_TIME_SCALE: 0.92,
-  /** TiDi 10% 时的物理时间流速（肉眼可见的缓慢子弹时间，同时保持 0.5s 冷却与即时瞄准不卡手感） */
+  /** TiDi 10% 时的物理时间流速（肉眼可见的缓慢子弹时间，同时保持 0.25s 冷却与即时瞄准不卡手感） */
   TIDI_MIN_TIME_SCALE: 0.32,
-  /** 简单版「摇一摇」引力震荡冷却时间（毫秒） */
+  /** 引力震荡冷却时间（毫秒） */
   SHAKE_COOLDOWN_MS: 12000,
+  /** 引力震荡期间的警戒线警报豁免与顶部力场封顶时长（毫秒） */
+  SHAKE_GRACE_MS: 3200,
+  /** 泰坦长枪末日武器充能时间（毫秒） */
+  LANCE_CHARGE_MS: 620,
+  /** 泰坦长枪末日武器持续齐射时间（毫秒） */
+  LANCE_FIRE_MS: 1100,
+  /** 泰坦长枪末日武器熄灭消散时间（毫秒） */
+  LANCE_FADE_MS: 320,
+  /** 泰坦长枪光束毁伤半宽（像素） */
+  LANCE_HALF_WIDTH: 34,
+  /** 长枪末日武器伤害：对常规小船高伤秒杀，对旗舰伤害较低 */
+  LANCE_SUBCAP_DAMAGE: 300,
+  LANCE_CAPITAL_DAMAGE: 150,
+  /** 玻色力场发生器（Boson）充能 / 持续 / 消散时长（毫秒） */
+  BOSON_CHARGE_MS: 620,
+  BOSON_FIRE_MS: 1250,
+  BOSON_FADE_MS: 320,
+  /** 玻色力场扇形锥体半张角（弧度，25° 即全角 50°）与有效射程 */
+  BOSON_HALF_ANGLE: (25 * Math.PI) / 180,
+  BOSON_RANGE: 440,
+  /** 玻色力场伤害：对旗舰毁灭级高伤，对小船伤害很低 */
+  BOSON_SUBCAP_DAMAGE: 35,
+  BOSON_CAPITAL_DAMAGE: 1000,
+  /** 扫射末日（Reaper 扇形横扫长枪）充能 / 横扫 / 消散时长（毫秒） */
+  REAPER_CHARGE_MS: 520,
+  REAPER_SWEEP_MS: 1350,
+  REAPER_FADE_MS: 300,
+  /** 扫射末日扇形半张角（50°，即总横扫扇面 100°）与单束光枪半宽 */
+  REAPER_HALF_ANGLE: (50 * Math.PI) / 180,
+  REAPER_BEAM_HALF_WIDTH: 22,
+  /** 扫射末日单次横扫伤害（低伤大范围，专用于批量清理 Lv.0~Lv.3 小船） */
+  REAPER_DAMAGE: 90,
   /** 两个泰坦相撞触发“末日武器超载”终极爆炸时的加分倍率 */
   TITAN_CLASH_MULTIPLIER: 2,
   /** 顶部「返回游戏大厅」跳转路径（子路径部署 /titan/ 时自动回到大厅根目录 /） */
@@ -56,14 +88,15 @@ export const GAME_CONFIG = {
 export const SHIPS = [
   {
     tier: 0,
-    level: 1,
+    level: 0,
     id: 'capsule',
     name: '逃生舱（蛋）',
     shortName: '逃生舱',
     englishName: 'Capsule',
     shipClass: 'POD',
-    hullCode: 'POD-01',
+    hullCode: 'POD-00',
     radius: 14,
+    maxHp: 40,
     score: 1_000,
     dropWeight: 20,
     emoji: '🥚',
@@ -81,14 +114,15 @@ export const SHIPS = [
   },
   {
     tier: 1,
-    level: 2,
+    level: 1,
     id: 'corvette',
     name: '新手船',
     shortName: '新手船',
     englishName: 'Corvette',
     shipClass: 'CORV',
-    hullCode: 'CRV-02',
+    hullCode: 'CRV-01',
     radius: 19,
+    maxHp: 50,
     score: 10_000,
     dropWeight: 22,
     emoji: '🔹',
@@ -105,14 +139,15 @@ export const SHIPS = [
   },
   {
     tier: 2,
-    level: 3,
+    level: 2,
     id: 'shuttle',
     name: '穿梭机',
     shortName: '穿梭机',
     englishName: 'Shuttle',
     shipClass: 'SHT',
-    hullCode: 'SHT-03',
+    hullCode: 'SHT-02',
     radius: 24,
+    maxHp: 60,
     score: 20_000,
     dropWeight: 22,
     emoji: '🛸',
@@ -129,14 +164,15 @@ export const SHIPS = [
   },
   {
     tier: 3,
-    level: 4,
+    level: 3,
     id: 'frigate',
     name: '护卫舰',
     shortName: '护卫舰',
     englishName: 'Frigate',
     shipClass: 'FRIG',
-    hullCode: 'FRG-04',
+    hullCode: 'FRG-03',
     radius: 30,
+    maxHp: 80,
     score: 500_000,
     dropWeight: 20,
     emoji: '🚀',
@@ -153,18 +189,19 @@ export const SHIPS = [
   },
   {
     tier: 4,
-    level: 5,
+    level: 4,
     id: 'destroyer',
     name: '驱逐舰',
     shortName: '驱逐舰',
     englishName: 'Destroyer',
     shipClass: 'DEST',
-    hullCode: 'DST-05',
+    hullCode: 'DST-04',
     radius: 36,
+    maxHp: 100,
     score: 1_000_000,
     dropWeight: 16,
     emoji: '⚡',
-    flavor: '吉他强暴团最爱，8 门高槽齐射教做人',
+    flavor: '吉他强拆党最爱，8 门高槽齐射教做人',
     imageUrl: '',
     shield: {
       core: '#0e2954',
@@ -177,14 +214,15 @@ export const SHIPS = [
   },
   {
     tier: 5,
-    level: 6,
+    level: 5,
     id: 'cruiser',
     name: '巡洋舰',
     shortName: '巡洋舰',
     englishName: 'Cruiser',
     shipClass: 'CRU',
-    hullCode: 'CRS-06',
+    hullCode: 'CRS-05',
     radius: 44,
+    maxHp: 140,
     score: 10_000_000,
     dropWeight: 0,
     emoji: '💠',
@@ -201,14 +239,15 @@ export const SHIPS = [
   },
   {
     tier: 6,
-    level: 7,
+    level: 6,
     id: 'battlecruiser',
     name: '战列巡洋舰',
     shortName: '战巡',
     englishName: 'Battlecruiser',
     shipClass: 'BC',
-    hullCode: 'BCR-07',
+    hullCode: 'BCR-06',
     radius: 52,
+    maxHp: 180,
     score: 50_000_000,
     dropWeight: 0,
     emoji: '🔷',
@@ -225,14 +264,15 @@ export const SHIPS = [
   },
   {
     tier: 7,
-    level: 8,
+    level: 7,
     id: 'battleship',
     name: '战列舰',
     shortName: '战列舰',
     englishName: 'Battleship',
     shipClass: 'BS',
-    hullCode: 'BSL-08',
+    hullCode: 'BSL-07',
     radius: 61,
+    maxHp: 240,
     score: 200_000_000,
     dropWeight: 0,
     emoji: '🛡️',
@@ -249,14 +289,15 @@ export const SHIPS = [
   },
   {
     tier: 8,
-    level: 9,
+    level: 8,
     id: 'capital',
     name: '航母 / 无畏舰',
     shortName: '小旗舰',
     englishName: 'Carrier / Dreadnought',
     shipClass: 'CAP',
-    hullCode: 'CAP-09',
+    hullCode: 'CAP-08',
     radius: 71,
+    maxHp: 600,
     score: 2_000_000_000,
     dropWeight: 0,
     emoji: '⚓',
@@ -273,14 +314,15 @@ export const SHIPS = [
   },
   {
     tier: 9,
-    level: 10,
+    level: 9,
     id: 'supercarrier',
     name: '超级航母（大航）',
     shortName: '大航',
     englishName: 'Supercarrier',
     shipClass: 'SUPER',
-    hullCode: 'SUP-10',
+    hullCode: 'SUP-09',
     radius: 82,
+    maxHp: 900,
     score: 40_000_000_000,
     dropWeight: 0,
     emoji: '🌟',
@@ -297,14 +339,15 @@ export const SHIPS = [
   },
   {
     tier: 10,
-    level: 11,
+    level: 10,
     id: 'titan',
     name: '泰坦',
     shortName: '泰坦',
     englishName: 'Titan',
     shipClass: 'TITAN',
-    hullCode: 'TTN-11',
+    hullCode: 'TTN-10',
     radius: 94,
+    maxHp: 1400,
     score: 120_000_000_000,
     dropWeight: 0,
     emoji: '👑',
@@ -428,19 +471,20 @@ export const FACTION_SKINS = [
 ]
 
 /**
- * 游戏三档难度模式配置（采用方案 1 经典西瓜半径体系）
- * - easy（简单版）：从 Lv.2 新手船起投，专属「摇一摇」引力震荡救场（12 秒冷却）
- * - normal（中等版 · 默认）：从 Lv.2 新手船起投，无摇一摇
- * - hard（困难版）：从 Lv.1 太空舱起投，原汁原味硬核挑战，无摇一摇
+ * 游戏双档难度模式配置（采用方案 1 经典西瓜半径体系）
+ * - easy（简单版）：Lv.1 新手船起投，配载「末日武器 · 引力传输力场振荡器」（初始 5 次，12 秒冷却，合泰坦 +1 次）
+ * - normal（中等版 · 默认）：Lv.0 太空舱起投，配载「末日武器 · 引力传输力场振荡器」（初始 3 次，18 秒冷却，合泰坦 +1 次）
  */
 export const DIFFICULTY_MODES = [
   {
     id: 'easy',
     name: '简单版',
     shortName: '简单',
-    description: 'Lv.2 新手船起投 · 支持「摇一摇」晃动星域救场',
+    description: 'Lv.1 新手船起投 · 引力振荡器初始 5 次（12 秒冷却 · 合泰坦 +1）',
     accent: '#34d399',
     allowShake: true,
+    initialShakeCharges: 5,
+    shakeCooldownMs: 12000,
     minDropTier: 1,
     maxDropTier: 4,
     dropWeights: {
@@ -454,25 +498,11 @@ export const DIFFICULTY_MODES = [
     id: 'normal',
     name: '中等版',
     shortName: '中等',
-    description: 'Lv.2 新手船起投 · 经典平衡手感',
+    description: 'Lv.0 太空舱起投 · 引力振荡器初始 3 次（18 秒冷却 · 合泰坦 +1）',
     accent: '#38bdf8',
-    allowShake: false,
-    minDropTier: 1,
-    maxDropTier: 4,
-    dropWeights: {
-      1: 24,
-      2: 26,
-      3: 26,
-      4: 24,
-    },
-  },
-  {
-    id: 'hard',
-    name: '困难版',
-    shortName: '困难',
-    description: 'Lv.1 太空舱起投 · 硬核手搓泰坦挑战',
-    accent: '#f97316',
-    allowShake: false,
+    allowShake: true,
+    initialShakeCharges: 3,
+    shakeCooldownMs: 18000,
     minDropTier: 0,
     maxDropTier: 4,
     dropWeights: {
@@ -488,23 +518,151 @@ export const DIFFICULTY_MODES = [
 export const DEFAULT_DIFFICULTY_ID = 'normal'
 export const DEFAULT_FACTION_ID = 'classic'
 export const TITAN_TIER = SHIPS.length - 1
+/** 旗舰起始等级索引（Lv.9 小旗舰 / Lv.10 大航 / Lv.11 泰坦），质量过大免疫虫洞传输 */
+export const CAPITAL_MIN_TIER = 8
+
+/**
+ * 五大阵营对应的泰坦长枪末日武器配置（不同种族对应不同伤害属性与专属光束色系）
+ * 官方图标 TypeID 40631（“神圣命运”电磁长枪）
+ */
+export const FACTION_LANCE_WEAPONS = {
+  classic: {
+    name: '「神圣命运」电磁长枪',
+    shortName: '电磁长枪',
+    damageType: 'EM',
+    iconTypeId: 40631,
+    core: '#ffffff',
+    primary: '#facc15',
+    outer: '#f59e0b',
+    glow: 'rgba(250, 204, 21, 0.92)',
+    guide: '#60a5fa',
+    guideFill: 'rgba(96, 165, 250, 0.14)',
+    sparks: ['#ffffff', '#fef08a', '#facc15', '#f59e0b', '#fbbf24'],
+  },
+  amarr: {
+    name: '「神圣命运」电磁长枪',
+    shortName: '电磁长枪',
+    damageType: 'EM',
+    iconTypeId: 40631,
+    core: '#ffffff',
+    primary: '#facc15',
+    outer: '#d97706',
+    glow: 'rgba(250, 204, 21, 0.94)',
+    guide: '#60a5fa',
+    guideFill: 'rgba(96, 165, 250, 0.15)',
+    sparks: ['#ffffff', '#fef08a', '#facc15', '#f59e0b', '#fde047'],
+  },
+  caldari: {
+    name: '「冰霜之触」动能长枪',
+    shortName: '动能长枪',
+    damageType: 'KIN',
+    iconTypeId: 40631,
+    core: '#ffffff',
+    primary: '#38bdf8',
+    outer: '#0284c7',
+    glow: 'rgba(56, 189, 248, 0.94)',
+    guide: '#7dd3fc',
+    guideFill: 'rgba(56, 189, 248, 0.16)',
+    sparks: ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8', '#0284c7'],
+  },
+  gallente: {
+    name: '「极光之矛」热能长枪',
+    shortName: '热能长枪',
+    damageType: 'THM',
+    iconTypeId: 40631,
+    core: '#ffffff',
+    primary: '#34d399',
+    outer: '#059669',
+    glow: 'rgba(52, 211, 153, 0.94)',
+    guide: '#6ee7b7',
+    guideFill: 'rgba(52, 211, 153, 0.16)',
+    sparks: ['#ffffff', '#d1fae5', '#6ee7b7', '#34d399', '#10b981'],
+  },
+  minmatar: {
+    name: '「诸神黄昏」爆炸长枪',
+    shortName: '爆炸长枪',
+    damageType: 'EXP',
+    iconTypeId: 40631,
+    core: '#ffffff',
+    primary: '#fb923c',
+    outer: '#dc2626',
+    glow: 'rgba(251, 146, 60, 0.94)',
+    guide: '#fdba74',
+    guideFill: 'rgba(251, 146, 60, 0.16)',
+    sparks: ['#ffffff', '#ffedd5', '#fdba74', '#fb923c', '#ef4444'],
+  },
+}
+
+/**
+ * 玻色力场发生器（Bosonic Field Generator）配置（通用泰坦末日武器，官方图标 TypeID 40633）
+ * 冰蓝时空扭曲扇形波前，专克旗舰（Lv.9~Lv.11），对小船伤害极低
+ */
+export const BOSON_WEAPON_CONFIG = {
+  name: '玻色力场发生器',
+  shortName: '玻色力场',
+  damageType: 'BOSON',
+  iconTypeId: 40633,
+  core: '#ffffff',
+  primary: '#38bdf8',
+  outer: '#1d4ed8',
+  accent: '#818cf8',
+  glow: 'rgba(56, 189, 248, 0.92)',
+  guide: '#60a5fa',
+  guideFill: 'rgba(56, 189, 248, 0.14)',
+  sparks: ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8', '#818cf8'],
+}
+
+/**
+ * 获取指定阵营对应的长枪末日武器配置
+ * @param {string} [factionId]
+ */
+export function getFactionLanceConfig(factionId = DEFAULT_FACTION_ID) {
+  return FACTION_LANCE_WEAPONS[factionId] || FACTION_LANCE_WEAPONS.classic
+}
+
+const FACTION_REAPER_NAMES = {
+  classic: '「神圣收割」电磁收割者',
+  amarr: '「神圣收割」电磁收割者',
+  caldari: '「极寒收割」动能收割者',
+  gallente: '「断头台」热能收割者',
+  minmatar: '「裂空收割」爆炸收割者',
+}
+
+/**
+ * 获取指定阵营对应的收割者末日武器（Reaper 扇形横扫光束）配置
+ * 官方图标 TypeID 40632（“神圣收割”电磁收割者）
+ * @param {string} [factionId]
+ */
+export function getFactionReaperConfig(factionId = DEFAULT_FACTION_ID) {
+  const base = getFactionLanceConfig(factionId)
+  return {
+    ...base,
+    name: FACTION_REAPER_NAMES[factionId] || FACTION_REAPER_NAMES.classic,
+    shortName: '收割者',
+    iconTypeId: 40632,
+  }
+}
 
 /**
  * 根据当前场上舰船数量与警戒状态计算渐进式 EVE TiDi 状态（90% -> 10%）
- * - < 10 艘且安全：100%（未触发，timeScale = 1.0）
- * - 10 艘起从 90% 开始，随在场舰船增多每艘平滑降低 4%，在场满 30 艘达到 10%
+ * - < 20 艘且安全：100%（未触发，timeScale = 1.0）
+ * - 20 艘起从 90% 开始，随在场舰船增多平滑降低，在场满 50 艘达到 10%
  * - 濒临警戒线（warning）最高不超过 30%；舰船越线临界（breach）依然直接触发 10% 子弹时间
- * - 物理流速从 0.92 平滑降至 0.32：10% 时肉眼明显缓慢，但不影响瞄准、0.5s 投放冷却与越线临界判定
+ * - 物理流速从 0.92 平滑降至 0.32：10% 时肉眼明显缓慢，但不影响瞄准、0.25s 投放冷却与越线临界判定
  *
  * @param {number} shipCount
  * @param {'safe' | 'warning' | 'breach'} [dangerStatus='safe']
  */
-export function computeTiDiState(shipCount, dangerStatus = 'safe') {
+export function computeTiDiState(
+  shipCount,
+  dangerStatus = 'safe',
+  maxShipCount = GAME_CONFIG.TIDI_MAX_SHIP_COUNT
+) {
   const safeCount = Math.max(0, Math.floor(Number(shipCount) || 0))
   let percent = 100
 
   if (safeCount >= GAME_CONFIG.TIDI_START_SHIP_COUNT) {
-    const span = Math.max(1, GAME_CONFIG.TIDI_MAX_SHIP_COUNT - GAME_CONFIG.TIDI_START_SHIP_COUNT)
+    const span = Math.max(1, maxShipCount - GAME_CONFIG.TIDI_START_SHIP_COUNT)
     const progress = Math.min(1, (safeCount - GAME_CONFIG.TIDI_START_SHIP_COUNT) / span)
     percent = Math.max(10, Math.round(90 - progress * 80))
   }

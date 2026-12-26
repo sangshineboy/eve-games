@@ -28,9 +28,9 @@ function getCommanderTitle(titanCount, maxTier) {
 }
 
 function getHeadline(titanCount) {
-  if (titanCount >= 2) return '泰坦编队惨遭百人强暴团围剿'
+  if (titanCount >= 2) return '泰坦编队惨遭百人强拆党围剿'
   if (titanCount === 1) return '手搓泰坦在吉他门口壮烈殉爆'
-  return '你的舰队在吉他门口惨遭强暴'
+  return '你的舰队在吉他门口惨遭强拆'
 }
 
 /**
@@ -191,18 +191,19 @@ export function generateKillmailPoster(options) {
     ctx.restore()
   }
 
-  // 缩略图右上角角标
-  ctx.fillStyle = 'rgba(3, 9, 22, 0.84)'
+  // 缩略图右上角角标（展示当前游玩版本号）
+  const versionBadge = summary.versionTag || 'v2.0'
+  ctx.fillStyle = 'rgba(3, 9, 22, 0.86)'
   ctx.beginPath()
-  ctx.roundRect(frameX + frameW - 140, frameY + 12, 128, 30, 6)
+  ctx.roundRect(frameX + frameW - 154, frameY + 12, 142, 30, 6)
   ctx.fill()
-  ctx.strokeStyle = '#ef4444'
-  ctx.lineWidth = 1
+  ctx.strokeStyle = '#f59e0b'
+  ctx.lineWidth = 1.2
   ctx.stroke()
-  ctx.fillStyle = '#fca5a5'
+  ctx.fillStyle = '#fde68a'
   ctx.font = '700 15px "JetBrains Mono", Consolas, monospace'
   ctx.textAlign = 'center'
-  ctx.fillText('FINAL SNAPSHOT', frameX + frameW - 76, frameY + 28)
+  ctx.fillText(`VER ${versionBadge}`, frameX + frameW - 83, frameY + 28)
 
   // 4. KM 战损核心数据卡片
   const cardX = 48

@@ -4,23 +4,28 @@
  * 负责：
  * - 圆形力场刚体物理碰撞、弹跳与堆叠
  * - 11 级舰船合成链路、泰坦诞生特效事件、双泰坦末日武器超载爆炸
- * - 投放冷却（0.5s）、低结构警报与 2.5s 越线 Game Over 判定
- * - EVE 特色 10% 时间膨胀（TiDi）彩蛋（>18 艘或濒临警戒线时降速至 timeScale = 0.75）
+ * - 投放冷却（0.25s）、低结构警报与 2.5s 越线 Game Over 判定
+ * - EVE 特色 10% 时间膨胀（TiDi）彩蛋（20～50 艘渐进减速，越线时最低 0.32）
  * - 视觉特效数据队列（粒子、冲击波、飘字、金闪、震屏）
  *
  * 注：本模块保持与 DOM 渲染解耦，便于在 Vitest 中直接进行确定性物理与规则回归测试。
  */
 import Matter from 'matter-js'
 import {
+  BOSON_WEAPON_CONFIG,
+  CAPITAL_MIN_TIER,
   DEFAULT_DIFFICULTY_ID,
   GAME_CONFIG,
   SHIPS,
   TITAN_TIER,
   computeTiDiState,
   getDifficultyMode,
+  getFactionLanceConfig,
+  getFactionReaperConfig,
   getShipConfig,
   pickRandomDropTier,
 } from '../config/ships.js'
+import { CURRENT_VERSION_ID, getGameVersion } from '../config/versions.js'
 import { formatIsk } from '../utils/format.js'
 
 const { Engine, World, Bodies, Body, Events } = Matter
@@ -45,6 +50,7 @@ export class TitanDropEngine {
     this.callbacks = callbacks
     this.rng = callbacks.rng || Math.random
     this.difficultyId = getDifficultyMode(callbacks.difficultyId || DEFAULT_DIFFICULTY_ID).id
+    this.versionId = getGameVersion(callbacks.versionId || CURRENT_VERSION_ID).id
 
     this.matterEngine = null
     /** @type {Matter.Body[]} */
@@ -54,18 +60,25 @@ export class TitanDropEngine {
     /** @type {Array<[Matter.Body, Matter.Body]>} */
     this._pendingMergePairs = []
 
-    this.reset(this.difficultyId)
+    this.reset(this.difficultyId, this.versionId)
   }
 
   /** 切换难度模式并重置对局 */
   setDifficulty(difficultyId) {
     this.difficultyId = getDifficultyMode(difficultyId).id
-    this.reset(this.difficultyId)
+    this.reset(this.difficultyId, this.versionId)
+  }
+
+  /** 切换游戏版本（如 v2.0 末日军械版 / v1.0 怀旧版）并重置对局 */
+  setVersion(versionId) {
+    this.versionId = getGameVersion(versionId).id
+    this.reset(this.difficultyId, this.versionId)
   }
 
   /** 重置一整局游戏状态 */
-  reset(difficultyId = this.difficultyId) {
+  reset(difficultyId = this.difficultyId, versionId = this.versionId) {
     this.difficultyId = getDifficultyMode(difficultyId).id
+    this.versionId = getGameVersion(versionId).id
     const diffMode = getDifficultyMode(this.difficultyId)
     if (this.matterEngine) {
       Events.off(this.matterEngine)
@@ -116,10 +129,26 @@ export class TitanDropEngine {
     this.nextTier = pickRandomDropTier(this.rng, this.difficultyId)
     this.aimX = W / 2
     this.isAiming = false
+    const verCfg = getGameVersion(this.versionId)
     this.cooldownRemainingMs = 0
     this.shakeCooldownMs = 0
+    this.shakeGraceMs = 0
+    this.shakeCharges =
+      verCfg.features.enableGtfo && diffMode.allowShake
+        ? Math.max(0, Number(diffMode.initialShakeCharges) || 0)
+        : 0
     this.shakeCount = 0
     this._shakeDirection = 1
+
+    // 泰坦三末日武器状态（每合成 1 艘泰坦攒 1 发，可在长枪 / 玻色 / 扫射末日间任选发射）
+    this.lanceCharges = 0
+    this.isLanceAiming = false
+    /** @type {'lance' | 'boson' | 'reaper'} */
+    this.lanceAimWeapon = 'lance'
+    this.lanceAimAngle = -Math.PI / 2
+    /** @type {{ weaponType: 'lance' | 'boson' | 'reaper', phase: 'charging' | 'firing' | 'fading', elapsedMs: number, originBodyId: number, x: number, y: number, angle: number, sweepStartAngle?: number, sweepEndAngle?: number, currentAngle?: number, hitBodyIds?: Set<number>, factionId: string, hitCount: number, damagedCount: number, scoreGain: number, fired: boolean } | null} */
+    this.activeLance = null
+    this.lanceGraceMs = 0
 
     // 连击与计时器
     this.elapsedMs = 0
@@ -146,6 +175,8 @@ export class TitanDropEngine {
     this.particles = []
     /** @type {Array<{ x: number, y: number, radius: number, maxRadius: number, color: string, lineWidth: number, life: number, maxLife: number }>} */
     this.shockwaves = []
+    /** @type {Array<{ x1: number, y1: number, x2: number, y2: number, color: string, life: number, maxLife: number }>} */
+    this.wormholeBeams = []
     /** @type {Array<{ x: number, y: number, vy: number, text: string, color: string, scale: number, life: number, maxLife: number }>} */
     this.floatingTexts = []
     this.flashAlpha = 0
@@ -167,8 +198,22 @@ export class TitanDropEngine {
         const tierA = bodyA?.plugin?.shipTier
         const tierB = bodyB?.plugin?.shipTier
 
-        if (tierA !== undefined) bodyA.plugin.hasCollided = true
-        if (tierB !== undefined) bodyB.plugin.hasCollided = true
+        // 同一点高频连投时，两艘刚投放还在空中下落的舰船轻微蹭碰不算“落地稳态”，避免误触阈值报警
+        const isFreshFallingA =
+          tierA !== undefined &&
+          !bodyA.plugin.isFromMerge &&
+          this.elapsedMs - (bodyA.plugin.createdAtMs || 0) < 650 &&
+          bodyA.position.y < GAME_CONFIG.DANGER_LINE_Y + 60
+        const isFreshFallingB =
+          tierB !== undefined &&
+          !bodyB.plugin.isFromMerge &&
+          this.elapsedMs - (bodyB.plugin.createdAtMs || 0) < 650 &&
+          bodyB.position.y < GAME_CONFIG.DANGER_LINE_Y + 60
+
+        if (!(isFreshFallingA && isFreshFallingB)) {
+          if (tierA !== undefined) bodyA.plugin.hasCollided = true
+          if (tierB !== undefined) bodyB.plugin.hasCollided = true
+        }
 
         if (tierA !== undefined && tierB !== undefined && tierA === tierB) {
           this._pendingMergePairs.push([bodyA, bodyB])
@@ -205,6 +250,12 @@ export class TitanDropEngine {
       label: `ship-${ship.id}`,
       plugin: {
         shipTier: tier,
+        hp:
+          typeof options.hp === 'number' && Number.isFinite(options.hp)
+            ? Math.max(1, Math.min(ship.maxHp, options.hp))
+            : ship.maxHp,
+        maxHp: ship.maxHp,
+        lastHitAtMs: -9999,
         createdAtMs: this.elapsedMs,
         physicsAgeMs: 0,
         hasCollided: Boolean(options.isFromMerge),
@@ -302,73 +353,834 @@ export class TitanDropEngine {
   }
 
   /**
-   * 简单版专属「摇一摇」：对星域内所有舰船施加受控的引力波震荡，帮助卡缝小船弹起促成连消
-   * - 仅允许 `allowShake: true` 的难度且冷却结束、场上有船时触发
-   * - 按舰船高度与等级智能限幅，防止顶部舰船被直接甩飞出界
+   * 简单版专属「末日武器 · 引力传输力场振荡器」：
+   * 还原 EVE 真实装备机制——在本地生成虫洞随机传输移动所有常规舰船（Lv.0~Lv.7）并附带满屏弹射动量；
+   * 旗舰（Lv.8 小旗舰 / Lv.9 大航 / Lv.10 泰坦）因质量过大免疫传输，原地稳固不动；
+   * 震荡期间开启 3.2 秒警戒线报警豁免与顶部护盾封顶反弹。
    * @returns {boolean} 是否成功触发
    */
   triggerShake() {
     const diffMode = getDifficultyMode(this.difficultyId)
+    const verCfg = getGameVersion(this.versionId)
     if (
+      !verCfg.features.enableGtfo ||
       !diffMode.allowShake ||
       this.isGameOver ||
+      this.shakeCharges <= 0 ||
       this.shakeCooldownMs > 0 ||
       this.shipBodies.size === 0
     ) {
       return false
     }
 
-    const dir = this._shakeDirection
-    this._shakeDirection = -dir
+    /** @type {Matter.Body[]} */
+    const subcaps = []
+    /** @type {Matter.Body[]} */
+    const capitals = []
+    /** @type {Array<{ x: number, y: number, r: number }>} */
+    const occupied = []
 
     for (const body of this.shipBodies.values()) {
-      if (body.isStatic) continue
       const tier = body.plugin.shipTier || 0
-      // 小船更容易被抖出缝隙，旗舰稳重微晃；靠近警戒线的船大幅抑制向上速度防误爆
-      const sizeFactor = Math.max(0.45, 1.15 - tier * 0.065)
-      const nearTopDamp =
-        body.position.y < GAME_CONFIG.DANGER_LINE_Y + 95 ? 0.35 : 1.0
-      const vx = dir * (2.6 + this.rng() * 2.2) * sizeFactor + (this.rng() - 0.5) * 1.4
-      const vy = -(3.4 + this.rng() * 2.2) * sizeFactor * nearTopDamp
-
-      Body.setVelocity(body, {
-        x: Math.max(-7, Math.min(7, body.velocity.x * 0.4 + vx)),
-        y: Math.max(-6.8, Math.min(4, body.velocity.y * 0.3 + vy)),
-      })
-      Body.setAngularVelocity(body, dir * (0.06 + this.rng() * 0.08))
+      const r = body.circleRadius || getShipConfig(tier).radius
+      if (tier >= CAPITAL_MIN_TIER) {
+        capitals.push(body)
+        occupied.push({ x: body.position.x, y: body.position.y, r })
+      } else if (body.isStatic) {
+        occupied.push({ x: body.position.x, y: body.position.y, r })
+      } else {
+        subcaps.push(body)
+      }
     }
 
-    // 摇一摇时略微缓解越线计时，避免抖动瞬间误判爆蛋
-    this.dangerElapsedMs = Math.max(0, this.dangerElapsedMs - 450)
-    this.shakeCooldownMs = GAME_CONFIG.SHAKE_COOLDOWN_MS
+    // 场上全为旗舰时因质量过大无法传输，不白白消耗冷却
+    if (subcaps.length === 0) {
+      return false
+    }
+
+    const dir = this._shakeDirection
+    this._shakeDirection = -dir
+    const W = GAME_CONFIG.WORLD_WIDTH
+    const H = GAME_CONFIG.WORLD_HEIGHT
+
+    // 1. 生成本地虫洞，将所有常规舰船随机传输到场内空位并赋予满屏散射初速度
+    for (const body of subcaps) {
+      const tier = body.plugin.shipTier || 0
+      const r = body.circleRadius || getShipConfig(tier).radius
+      const oldX = body.position.x
+      const oldY = body.position.y
+
+      const minX = r + 14
+      const maxX = Math.max(minX + 1, W - r - 14)
+      // 虫洞出口严格限制在红色警戒线下方安全区，避免刚传输就顶到警戒线以上
+      const minY = Math.min(H - r - 24, GAME_CONFIG.DANGER_LINE_Y + r + 26)
+      const maxY = Math.max(minY + 1, H - r - 18)
+
+      // 最多采样 16 个候选虫洞出口，优先避开旗舰与已落位舰船并均匀分散在安全区内
+      let bestX = oldX
+      let bestY = oldY
+      let bestScore = -Infinity
+
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const cx = minX + this.rng() * (maxX - minX)
+        const cy = minY + this.rng() * (maxY - minY)
+        let minClearance = Infinity
+        for (const occ of occupied) {
+          const d = Math.hypot(cx - occ.x, cy - occ.y) - (r + occ.r + 3)
+          if (d < minClearance) minClearance = d
+        }
+        const travelDist = Math.hypot(cx - oldX, cy - oldY)
+        const score = (minClearance >= 0 ? 1000 : minClearance * 4) + Math.min(240, travelDist)
+        if (score > bestScore) {
+          bestScore = score
+          bestX = cx
+          bestY = cy
+        }
+        if (minClearance >= 4 && travelDist >= 70) break
+      }
+
+      occupied.push({ x: bestX, y: bestY, r })
+      Body.setPosition(body, { x: bestX, y: bestY })
+
+      // 双向均衡随机散射 + 贴边向心微回拉，彻底杜绝全部舰船偏向左上角撞墙堆高
+      const sizeFactor = Math.max(0.7, 1.12 - tier * 0.05)
+      const centerPullX = ((W / 2 - bestX) / (W / 2)) * 4.2
+      const vx = (this.rng() - 0.5) * 14 * sizeFactor + centerPullX
+      const vy = -(4.2 + this.rng() * 6.2) * sizeFactor
+
+      Body.setVelocity(body, {
+        x: Math.max(-13, Math.min(13, vx)),
+        y: Math.max(-12, Math.min(-2.5, vy)),
+      })
+      Body.setAngularVelocity(body, (this.rng() - 0.5) * 0.45)
+
+      this.wormholeBeams.push({
+        x1: oldX,
+        y1: oldY,
+        x2: bestX,
+        y2: bestY,
+        color: '#38bdf8',
+        life: 0,
+        maxLife: 540,
+      })
+
+      this.shockwaves.push(
+        {
+          x: oldX,
+          y: oldY,
+          radius: r * 0.4,
+          maxRadius: r * 1.9,
+          color: '#38bdf8',
+          lineWidth: 2.2,
+          life: 0,
+          maxLife: 340,
+        },
+        {
+          x: bestX,
+          y: bestY,
+          radius: r * 0.35,
+          maxRadius: r * 2.1,
+          color: '#34d399',
+          lineWidth: 2.6,
+          life: 0,
+          maxLife: 420,
+        }
+      )
+    }
+
+    // 2. 旗舰（Lv.8 小旗舰 / Lv.9 大航 / Lv.10 泰坦）质量过大免疫传输，原地稳固并亮起质量锁定环
+    capitals.forEach((cap, idx) => {
+      if (!cap.isStatic) {
+        Body.setVelocity(cap, {
+          x: cap.velocity.x * 0.15,
+          y: cap.velocity.y * 0.15,
+        })
+      }
+      const r = cap.circleRadius || getShipConfig(cap.plugin.shipTier).radius
+      this.shockwaves.push({
+        x: cap.position.x,
+        y: cap.position.y,
+        radius: r * 0.85,
+        maxRadius: r * 1.45,
+        color: '#f59e0b',
+        lineWidth: 3.2,
+        life: 0,
+        maxLife: 620,
+      })
+      if (idx === 0) {
+        this.floatingTexts.push({
+          x: cap.position.x,
+          y: Math.max(96, cap.position.y - r * 0.5),
+          vy: -0.032,
+          text: '⚓ 质量过大 · 旗舰免疫传输',
+          color: '#fde68a',
+          scale: 0.92,
+          life: 0,
+          maxLife: 1350,
+        })
+      }
+    })
+
+    // 引力震荡期间开启警戒线警报豁免（并启用顶部防飞出护盾反弹），避免满屏乱飞时触发阈值报警
+    this.shakeGraceMs = GAME_CONFIG.SHAKE_GRACE_MS
+    this.dangerStatus = 'safe'
+    this.dangerElapsedMs = 0
+    this.breachingBodyIds.clear()
+    this.shakeCharges = Math.max(0, this.shakeCharges - 1)
+    this.shakeCooldownMs = diffMode.shakeCooldownMs || GAME_CONFIG.SHAKE_COOLDOWN_MS
     this.shakeCount += 1
 
-    // 视觉引力波特效 + 震屏反馈
-    this.shakeIntensity = Math.max(this.shakeIntensity, 10)
+    // 视觉引力虫洞爆发特效 + 强力震屏反馈
+    this.shakeIntensity = Math.max(this.shakeIntensity, 18)
     this.shockwaves.push({
-      x: GAME_CONFIG.WORLD_WIDTH / 2,
-      y: GAME_CONFIG.WORLD_HEIGHT * 0.68,
-      radius: 28,
-      maxRadius: 290,
+      x: W / 2,
+      y: H * 0.58,
+      radius: 26,
+      maxRadius: 360,
       color: '#34d399',
-      lineWidth: 3.5,
+      lineWidth: 3.8,
       life: 0,
-      maxLife: 480,
+      maxLife: 540,
     })
+    this._spawnFireworkBurst(
+      W / 2,
+      H * 0.54,
+      30,
+      ['#6ee7b7', '#34d399', '#38bdf8', '#e0f2fe']
+    )
     this.floatingTexts.push({
-      x: GAME_CONFIG.WORLD_WIDTH / 2,
+      x: W / 2,
       y: GAME_CONFIG.DANGER_LINE_Y + 56,
-      vy: -0.04,
-      text: '📳 引力震荡！',
+      vy: -0.042,
+      text:
+        capitals.length > 0
+          ? `⚡ 虫洞传输 ${subcaps.length} 艘常规船！`
+          : '⚡ 引力传输力场振荡器 · 激活！',
       color: '#6ee7b7',
-      scale: 1.08,
+      scale: 1.12,
       life: 0,
-      maxLife: 880,
+      maxLife: 1100,
     })
 
-    this.callbacks.onShake?.({ shakeCount: this.shakeCount })
+    this.callbacks.onShake?.({
+      shakeCount: this.shakeCount,
+      movedCount: subcaps.length,
+      immuneCapitalCount: capitals.length,
+    })
     this._emitStateChange()
     return true
+  }
+
+  /** 查找场上用于发射长枪的泰坦（优先取最新合成的那艘泰坦） */
+  findLanceOriginTitan() {
+    let best = null
+    for (const body of this.shipBodies.values()) {
+      if (body.plugin.shipTier === TITAN_TIER) {
+        if (!best || (body.plugin.createdAtMs || 0) >= (best.plugin.createdAtMs || 0)) {
+          best = body
+        }
+      }
+    }
+    return best
+  }
+
+  /** 进入或退出泰坦末日武器瞄准模式（支持 'lance' 长枪 / 'boson' 玻色 / 'reaper' 扫射末日） */
+  toggleLanceAiming(forceState, weaponType = 'lance') {
+    const nextWeapon =
+      weaponType === 'boson' ? 'boson' : weaponType === 'reaper' ? 'reaper' : 'lance'
+    const want =
+      typeof forceState === 'boolean'
+        ? forceState
+        : !(this.isLanceAiming && this.lanceAimWeapon === nextWeapon)
+    if (!want) {
+      if (this.isLanceAiming) {
+        this.isLanceAiming = false
+        this._emitStateChange()
+      }
+      return false
+    }
+    const verCfg = getGameVersion(this.versionId)
+    if (
+      !verCfg.features.enableTitanWeapons ||
+      this.isGameOver ||
+      this.lanceCharges <= 0 ||
+      this.activeLance ||
+      !this.findLanceOriginTitan()
+    ) {
+      return false
+    }
+    this.lanceAimWeapon = nextWeapon
+    this.isLanceAiming = true
+    this.isAiming = false
+    this._emitStateChange()
+    return true
+  }
+
+  /** 根据画布世界坐标更新末日武器瞄准方向（以泰坦圆心为原点） */
+  setLanceAimTarget(worldX, worldY) {
+    const origin = this.findLanceOriginTitan()
+    if (!origin) return
+    const dx = worldX - origin.position.x
+    const dy = worldY - origin.position.y
+    if (Math.hypot(dx, dy) > 4) {
+      this.lanceAimAngle = Math.atan2(dy, dx)
+    }
+  }
+
+  /**
+   * 以场上泰坦为圆心启动末日武器（'lance' 长枪 / 'boson' 玻色 / 'reaper' 扫射末日）
+   * @param {'lance' | 'boson' | 'reaper'} [weaponType='lance']
+   * @param {string} [factionId='classic']
+   * @param {number} [overrideAngle]
+   * @returns {boolean}
+   */
+  fireDoomsdayWeapon(weaponType = 'lance', factionId = 'classic', overrideAngle) {
+    const verCfg = getGameVersion(this.versionId)
+    if (
+      !verCfg.features.enableTitanWeapons ||
+      this.isGameOver ||
+      this.lanceCharges <= 0 ||
+      this.activeLance
+    ) {
+      return false
+    }
+    const origin = this.findLanceOriginTitan()
+    if (!origin) return false
+
+    const type =
+      weaponType === 'boson' ? 'boson' : weaponType === 'reaper' ? 'reaper' : 'lance'
+    const angle =
+      typeof overrideAngle === 'number' && Number.isFinite(overrideAngle)
+        ? overrideAngle
+        : this.lanceAimAngle
+
+    this.lanceCharges -= 1
+    this.isLanceAiming = false
+    this.lanceAimWeapon = type
+    this.lanceAimAngle = angle
+
+    const sweepStartAngle = angle - GAME_CONFIG.REAPER_HALF_ANGLE
+    const sweepEndAngle = angle + GAME_CONFIG.REAPER_HALF_ANGLE
+
+    this.activeLance = {
+      weaponType: type,
+      phase: 'charging',
+      elapsedMs: 0,
+      originBodyId: origin.id,
+      x: origin.position.x,
+      y: origin.position.y,
+      angle,
+      sweepStartAngle,
+      sweepEndAngle,
+      currentAngle: sweepStartAngle,
+      hitBodyIds: new Set(),
+      factionId,
+      hitCount: 0,
+      damagedCount: 0,
+      scoreGain: 0,
+      fired: false,
+    }
+
+    const chargeMs =
+      type === 'boson'
+        ? GAME_CONFIG.BOSON_CHARGE_MS
+        : type === 'reaper'
+          ? GAME_CONFIG.REAPER_CHARGE_MS
+          : GAME_CONFIG.LANCE_CHARGE_MS
+    const fireMs =
+      type === 'boson'
+        ? GAME_CONFIG.BOSON_FIRE_MS
+        : type === 'reaper'
+          ? GAME_CONFIG.REAPER_SWEEP_MS
+          : GAME_CONFIG.LANCE_FIRE_MS
+    const fadeMs =
+      type === 'boson'
+        ? GAME_CONFIG.BOSON_FADE_MS
+        : type === 'reaper'
+          ? GAME_CONFIG.REAPER_FADE_MS
+          : GAME_CONFIG.LANCE_FADE_MS
+
+    // 末日武器充能 + 齐射期间免触发警戒线报警
+    this.lanceGraceMs = chargeMs + fireMs + fadeMs + 600
+    this.dangerStatus = 'safe'
+    this.dangerElapsedMs = 0
+    this.breachingBodyIds.clear()
+
+    this.callbacks.onLanceCharge?.({
+      weaponType: type,
+      factionId,
+      lanceCharges: this.lanceCharges,
+      angle,
+    })
+    this._emitStateChange()
+    return true
+  }
+
+  /** 以场上泰坦为圆心启动长枪末日武器（向后兼容便捷封装） */
+  fireLance(factionId = 'classic', overrideAngle) {
+    return this.fireDoomsdayWeapon('lance', factionId, overrideAngle)
+  }
+
+  /** 以场上泰坦为圆心启动玻色力场发生器 */
+  fireBoson(factionId = 'classic', overrideAngle) {
+    return this.fireDoomsdayWeapon('boson', factionId, overrideAngle)
+  }
+
+  /** 以场上泰坦为圆心启动扫射末日（扇形横扫长枪，低伤清小船） */
+  fireReaper(factionId = 'classic', overrideAngle) {
+    return this.fireDoomsdayWeapon('reaper', factionId, overrideAngle)
+  }
+
+  _updateActiveLance(dt) {
+    if (this.lanceGraceMs > 0) {
+      this.lanceGraceMs = Math.max(0, this.lanceGraceMs - dt)
+    }
+    const lance = this.activeLance
+    if (!lance) return
+
+    // 实时跟随发射泰坦圆心
+    const origin = this.shipBodies.get(lance.originBodyId)
+    if (origin) {
+      lance.x = origin.position.x
+      lance.y = origin.position.y
+    }
+
+    lance.elapsedMs += dt
+    const isBoson = lance.weaponType === 'boson'
+    const isReaper = lance.weaponType === 'reaper'
+    const cfg = isBoson
+      ? BOSON_WEAPON_CONFIG
+      : isReaper
+        ? getFactionReaperConfig(lance.factionId)
+        : getFactionLanceConfig(lance.factionId)
+    const chargeMs = isBoson
+      ? GAME_CONFIG.BOSON_CHARGE_MS
+      : isReaper
+        ? GAME_CONFIG.REAPER_CHARGE_MS
+        : GAME_CONFIG.LANCE_CHARGE_MS
+    const fireMs = isBoson
+      ? GAME_CONFIG.BOSON_FIRE_MS
+      : isReaper
+        ? GAME_CONFIG.REAPER_SWEEP_MS
+        : GAME_CONFIG.LANCE_FIRE_MS
+    const fadeMs = isBoson
+      ? GAME_CONFIG.BOSON_FADE_MS
+      : isReaper
+        ? GAME_CONFIG.REAPER_FADE_MS
+        : GAME_CONFIG.LANCE_FADE_MS
+    const fireEndMs = chargeMs + fireMs
+    const totalMs = fireEndMs + fadeMs
+
+    if (lance.elapsedMs < chargeMs) {
+      lance.phase = 'charging'
+      const p = lance.elapsedMs / chargeMs
+      this.shakeIntensity = Math.max(this.shakeIntensity, 1.5 + p * 5)
+      if (this.rng() < 0.65) {
+        const ang = this.rng() * Math.PI * 2
+        const dist = 56 + (1 - p) * 58
+        this.particles.push({
+          x: lance.x + Math.cos(ang) * dist,
+          y: lance.y + Math.sin(ang) * dist,
+          vx: -Math.cos(ang) * (0.14 + p * 0.16),
+          vy: -Math.sin(ang) * (0.14 + p * 0.16),
+          size: 1.8 + this.rng() * 2.2,
+          color: cfg.sparks[Math.floor(this.rng() * cfg.sparks.length)],
+          alpha: 0.95,
+          life: 0,
+          maxLife: 240,
+          gravity: 0,
+        })
+      }
+      return
+    }
+
+    if (!lance.fired) {
+      lance.fired = true
+      lance.phase = 'firing'
+      if (isReaper) {
+        this.flashColor = cfg.primary
+        this.flashAlpha = 0.36
+        this.shakeIntensity = Math.max(this.shakeIntensity, 12)
+        this.shockwaves.push({
+          x: lance.x,
+          y: lance.y,
+          radius: 26,
+          maxRadius: 210,
+          color: cfg.primary,
+          lineWidth: 3.4,
+          life: 0,
+          maxLife: 540,
+        })
+        this.bannerText = `${cfg.name} · 扇形横扫清场！`
+        this.bannerMaxMs = 2000
+        this.bannerLifeMs = 2000
+        this.callbacks.onLanceFire?.({
+          weaponType: 'reaper',
+          factionId: lance.factionId,
+          hitCount: 0,
+          damagedCount: 0,
+          scoreGain: 0,
+          lanceCharges: this.lanceCharges,
+        })
+      } else {
+        this._executeLanceSweep(lance, cfg)
+      }
+    }
+
+    if (lance.elapsedMs < fireEndMs) {
+      lance.phase = 'firing'
+      const fireElapsed = lance.elapsedMs - chargeMs
+
+      if (isReaper) {
+        const prevAngle = lance.currentAngle ?? lance.sweepStartAngle
+        const progress = Math.min(1, fireElapsed / fireMs)
+        const nextAngle =
+          lance.sweepStartAngle + (lance.sweepEndAngle - lance.sweepStartAngle) * progress
+        lance.currentAngle = nextAngle
+        this.shakeIntensity = Math.max(this.shakeIntensity, 6)
+        this._executeReaperBeamTick(lance, cfg, prevAngle, nextAngle)
+      } else {
+        this.shakeIntensity = Math.max(this.shakeIntensity, isBoson ? 9.5 : 8.5)
+      }
+
+      // 沿光束/扇面高速喷射能量尾迹火花
+      const beamAngle = isReaper ? lance.currentAngle : lance.angle
+      for (let i = 0; i < 3; i++) {
+        let sx = lance.x
+        let sy = lance.y
+        let vx = 0
+        let vy = 0
+        if (isBoson) {
+          const spread = (this.rng() - 0.5) * GAME_CONFIG.BOSON_HALF_ANGLE * 2
+          const a = lance.angle + spread
+          const dist = 34 + this.rng() * (GAME_CONFIG.BOSON_RANGE - 40)
+          sx = lance.x + Math.cos(a) * dist
+          sy = lance.y + Math.sin(a) * dist
+          vx = Math.cos(a) * (0.24 + this.rng() * 0.24)
+          vy = Math.sin(a) * (0.24 + this.rng() * 0.24)
+        } else {
+          const dx = Math.cos(beamAngle)
+          const dy = Math.sin(beamAngle)
+          const nx = -dy
+          const ny = dx
+          const along = 22 + this.rng() * 520
+          const halfW = isReaper ? GAME_CONFIG.REAPER_BEAM_HALF_WIDTH : GAME_CONFIG.LANCE_HALF_WIDTH
+          const side = (this.rng() - 0.5) * halfW * 1.3
+          sx = lance.x + dx * along + nx * side
+          sy = lance.y + dy * along + ny * side
+          vx = dx * (0.28 + this.rng() * 0.28) + nx * (this.rng() - 0.5) * 0.14
+          vy = dy * (0.28 + this.rng() * 0.28) + ny * (this.rng() - 0.5) * 0.14
+        }
+        if (sx < -20 || sx > GAME_CONFIG.WORLD_WIDTH + 20 || sy < -20 || sy > GAME_CONFIG.WORLD_HEIGHT + 20) {
+          continue
+        }
+        this.particles.push({
+          x: sx,
+          y: sy,
+          vx,
+          vy,
+          size: 1.6 + this.rng() * 2.6,
+          color: cfg.sparks[Math.floor(this.rng() * cfg.sparks.length)],
+          alpha: 1,
+          life: 0,
+          maxLife: 240 + this.rng() * 180,
+          gravity: 0,
+        })
+      }
+      return
+    }
+
+    if (lance.elapsedMs < totalMs) {
+      if (isReaper && lance.currentAngle < lance.sweepEndAngle) {
+        this._executeReaperBeamTick(lance, cfg, lance.currentAngle, lance.sweepEndAngle)
+        lance.currentAngle = lance.sweepEndAngle
+      }
+      lance.phase = 'fading'
+      return
+    }
+
+    this.activeLance = null
+    this._emitStateChange()
+  }
+
+  /** 扫射末日逐帧横扫判定：光束扫过目标的瞬间实时结算低伤（90 HP），批量秒杀小船、轻刮大船与旗舰 */
+  _executeReaperBeamTick(lance, cfg, prevAngle, nextAngle) {
+    const ox = lance.x
+    const oy = lance.y
+    const minA = Math.min(prevAngle, nextAngle)
+    const maxA = Math.max(prevAngle, nextAngle)
+    const halfW = GAME_CONFIG.REAPER_BEAM_HALF_WIDTH
+    const damage = GAME_CONFIG.REAPER_DAMAGE
+    let mutated = false
+
+    /** @type {Matter.Body[]} */
+    const newlyHit = []
+    for (const body of this.shipBodies.values()) {
+      if (body.id === lance.originBodyId || lance.hitBodyIds.has(body.id)) continue
+      const vx = body.position.x - ox
+      const vy = body.position.y - oy
+      const dist = Math.hypot(vx, vy)
+      if (dist <= 0) continue
+      const r = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
+      const bodyAngle = Math.atan2(vy, vx)
+      // 将角度归一化到与扫射区间最接近的同周期位置
+      const midA = (minA + maxA) / 2
+      let rel = bodyAngle - midA
+      while (rel > Math.PI) rel -= Math.PI * 2
+      while (rel < -Math.PI) rel += Math.PI * 2
+      const normAngle = midA + rel
+      const angularWidth = Math.atan2(halfW + r * 0.65, Math.max(20, dist))
+      if (normAngle >= minA - angularWidth && normAngle <= maxA + angularWidth) {
+        newlyHit.push(body)
+      }
+    }
+
+    const dx = Math.cos(nextAngle)
+    const dy = Math.sin(nextAngle)
+
+    for (const body of newlyHit) {
+      lance.hitBodyIds.add(body.id)
+      const ship = getShipConfig(body.plugin.shipTier)
+      const prevHp = typeof body.plugin.hp === 'number' ? body.plugin.hp : ship.maxHp
+      const nextHp = Math.max(0, prevHp - damage)
+      body.plugin.hp = nextHp
+      body.plugin.maxHp = ship.maxHp
+      body.plugin.lastHitAtMs = this.elapsedMs
+      mutated = true
+
+      if (nextHp <= 0) {
+        World.remove(this.matterEngine.world, body)
+        this.shipBodies.delete(body.id)
+        lance.hitCount += 1
+        lance.scoreGain += ship.score
+        this.score += ship.score
+
+        this._spawnFireworkBurst(body.position.x, body.position.y, 14, cfg.sparks)
+        this.shockwaves.push({
+          x: body.position.x,
+          y: body.position.y,
+          radius: ship.radius * 0.4,
+          maxRadius: ship.radius * 1.9,
+          color: cfg.primary,
+          lineWidth: 2.4,
+          life: 0,
+          maxLife: 360,
+        })
+        this.floatingTexts.push({
+          x: body.position.x,
+          y: Math.max(88, body.position.y - ship.radius * 0.25),
+          vy: -0.05,
+          text: `💥 +${formatIsk(ship.score, { compact: true, withUnit: false })}`,
+          color: cfg.primary,
+          scale: 0.96,
+          life: 0,
+          maxLife: 900,
+        })
+      } else {
+        lance.damagedCount += 1
+        if (!body.isStatic) {
+          Body.setVelocity(body, {
+            x: body.velocity.x + dx * 2.2,
+            y: body.velocity.y + dy * 2.2,
+          })
+        }
+        this.floatingTexts.push({
+          x: body.position.x,
+          y: Math.max(88, body.position.y - ship.radius * 0.4),
+          vy: -0.04,
+          text: `-${damage}`,
+          color: '#e2e8f0',
+          scale: 0.85,
+          life: 0,
+          maxLife: 780,
+        })
+      }
+    }
+
+    if (mutated) {
+      if (lance.hitCount > 0) {
+        this.bannerText = `${cfg.name} · 已清扫 ${lance.hitCount} 艘 (+${formatIsk(lance.scoreGain, { compact: true, withUnit: false })})`
+      }
+      this._emitStateChange()
+    }
+  }
+
+  /** 判断某艘舰船是否处于当前末日武器命中区域（长枪直线走廊 / 玻色 50° 扇形 / 扫射 100° 扇形） */
+  isBodyInDoomsdayArea(body, originId, ox, oy, angle, weaponType) {
+    if (body.id === originId) return false
+    const vx = body.position.x - ox
+    const vy = body.position.y - oy
+    const r = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
+
+    if (weaponType === 'boson' || weaponType === 'reaper') {
+      const dist = Math.hypot(vx, vy)
+      const maxRange = weaponType === 'boson' ? GAME_CONFIG.BOSON_RANGE + r * 0.65 : 780
+      if (dist <= 0 || dist > maxRange) return false
+      let diff = Math.atan2(vy, vx) - angle
+      while (diff > Math.PI) diff -= Math.PI * 2
+      while (diff < -Math.PI) diff += Math.PI * 2
+      const halfAngle =
+        weaponType === 'boson' ? GAME_CONFIG.BOSON_HALF_ANGLE : GAME_CONFIG.REAPER_HALF_ANGLE
+      const angularAllowance = Math.atan2(r * 0.6, Math.max(24, dist))
+      return Math.abs(diff) <= halfAngle + angularAllowance
+    }
+
+    const dx = Math.cos(angle)
+    const dy = Math.sin(angle)
+    const proj = vx * dx + vy * dy
+    if (proj <= 0) return false
+    const perp = Math.abs(vx * dy - vy * dx)
+    return perp <= GAME_CONFIG.LANCE_HALF_WIDTH + r * 0.72
+  }
+
+  _executeLanceSweep(lance, cfg) {
+    const ox = lance.x
+    const oy = lance.y
+    const dx = Math.cos(lance.angle)
+    const dy = Math.sin(lance.angle)
+    const isBoson = lance.weaponType === 'boson'
+
+    /** @type {Matter.Body[]} */
+    const targets = []
+    for (const body of this.shipBodies.values()) {
+      if (this.isBodyInDoomsdayArea(body, lance.originBodyId, ox, oy, lance.angle, lance.weaponType)) {
+        targets.push(body)
+      }
+    }
+
+    let hitCount = 0
+    let damagedCount = 0
+    let scoreGain = 0
+
+    for (const body of targets) {
+      const tier = body.plugin.shipTier
+      const ship = getShipConfig(tier)
+      const isCapital = tier >= CAPITAL_MIN_TIER
+      const damage = isBoson
+        ? isCapital
+          ? GAME_CONFIG.BOSON_CAPITAL_DAMAGE
+          : GAME_CONFIG.BOSON_SUBCAP_DAMAGE
+        : isCapital
+          ? GAME_CONFIG.LANCE_CAPITAL_DAMAGE
+          : GAME_CONFIG.LANCE_SUBCAP_DAMAGE
+
+      const prevHp = typeof body.plugin.hp === 'number' ? body.plugin.hp : ship.maxHp
+      const nextHp = Math.max(0, prevHp - damage)
+      body.plugin.hp = nextHp
+      body.plugin.maxHp = ship.maxHp
+      body.plugin.lastHitAtMs = this.elapsedMs
+
+      if (nextHp <= 0) {
+        World.remove(this.matterEngine.world, body)
+        this.shipBodies.delete(body.id)
+        hitCount += 1
+        scoreGain += ship.score
+
+        this._spawnFireworkBurst(body.position.x, body.position.y, isCapital ? 28 : 16, cfg.sparks)
+        this.shockwaves.push({
+          x: body.position.x,
+          y: body.position.y,
+          radius: ship.radius * 0.45,
+          maxRadius: ship.radius * (isCapital ? 2.5 : 2.1),
+          color: cfg.primary,
+          lineWidth: isCapital ? 4 : 2.8,
+          life: 0,
+          maxLife: 480,
+        })
+        this.floatingTexts.push({
+          x: body.position.x,
+          y: Math.max(88, body.position.y - ship.radius * 0.3),
+          vy: -0.052,
+          text: `💥 +${formatIsk(ship.score, { compact: true, withUnit: false })}`,
+          color: cfg.primary,
+          scale: isCapital ? 1.2 : 1.02,
+          life: 0,
+          maxLife: 1080,
+        })
+      } else {
+        damagedCount += 1
+        // 存活目标显示血条并受冲击轻推 + 飘出精准扣血数值
+        if (!body.isStatic) {
+          const push = isCapital ? 2.2 : 4.2
+          Body.setVelocity(body, {
+            x: body.velocity.x + dx * push,
+            y: body.velocity.y + dy * push,
+          })
+        }
+        this.shockwaves.push({
+          x: body.position.x,
+          y: body.position.y,
+          radius: ship.radius * 0.65,
+          maxRadius: ship.radius * 1.45,
+          color: cfg.primary,
+          lineWidth: 2.4,
+          life: 0,
+          maxLife: 380,
+        })
+        const isHeavy = damage >= 500
+        this.floatingTexts.push({
+          x: body.position.x,
+          y: Math.max(88, body.position.y - ship.radius * 0.45),
+          vy: -0.044,
+          text: isHeavy ? `-${damage} 重创!` : `-${damage}`,
+          color: isHeavy ? '#fb7185' : '#bae6fd',
+          scale: isHeavy ? 1.12 : 0.9,
+          life: 0,
+          maxLife: 920,
+        })
+      }
+    }
+
+    this.score += scoreGain
+    lance.hitCount = hitCount
+    lance.damagedCount = damagedCount
+    lance.scoreGain = scoreGain
+
+    this.flashColor = cfg.primary
+    this.flashAlpha = isBoson ? 0.46 : 0.52
+    this.shakeIntensity = Math.max(this.shakeIntensity, isBoson ? 20 : 18)
+    this.shockwaves.push(
+      {
+        x: ox,
+        y: oy,
+        radius: 24,
+        maxRadius: isBoson ? 240 : 195,
+        color: cfg.core,
+        lineWidth: 4.5,
+        life: 0,
+        maxLife: 560,
+      },
+      {
+        x: ox,
+        y: oy,
+        radius: 32,
+        maxRadius: isBoson ? 320 : 270,
+        color: cfg.primary,
+        lineWidth: 3.5,
+        life: 0,
+        maxLife: 680,
+      }
+    )
+
+    if (hitCount > 0) {
+      this.bannerText = `${cfg.name} · 击毁 ${hitCount} 艘 (+${formatIsk(scoreGain, { compact: true, withUnit: false })})`
+    } else if (damagedCount > 0) {
+      this.bannerText = `${cfg.name} · 重创 ${damagedCount} 艘目标！`
+    } else {
+      this.bannerText = `${cfg.name} · 撕裂星域！`
+    }
+    this.bannerMaxMs = 2400
+    this.bannerLifeMs = 2400
+
+    this.callbacks.onLanceFire?.({
+      weaponType: lance.weaponType,
+      factionId: lance.factionId,
+      hitCount,
+      damagedCount,
+      scoreGain,
+      lanceCharges: this.lanceCharges,
+    })
+    this._emitStateChange()
   }
 
   /**
@@ -395,6 +1207,10 @@ export class TitanDropEngine {
         this._emitStateChange()
       }
     }
+    if (this.shakeGraceMs > 0) {
+      this.shakeGraceMs = Math.max(0, this.shakeGraceMs - dt)
+    }
+    this._updateActiveLance(dt)
 
     // 固定步长物理迭代，确保 60Hz / 120Hz / 144Hz 屏幕物理手感完全一致
     this._accumulatorMs += dt
@@ -404,6 +1220,20 @@ export class TitanDropEngine {
       const physDt = FIXED_STEP_MS * (this.matterEngine.timing.timeScale ?? 1)
       for (const body of this.shipBodies.values()) {
         body.plugin.physicsAgeMs = (body.plugin.physicsAgeMs || 0) + physDt
+        // 引力震荡期间启用顶部能量护盾反弹，防止满屏弹射的舰船飞出画面顶部
+        if (this.shakeGraceMs > 0 && !body.isStatic) {
+          const r = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
+          const minY = r + 6
+          if (body.position.y < minY) {
+            Body.setPosition(body, { x: body.position.x, y: minY })
+            if (body.velocity.y < 0) {
+              Body.setVelocity(body, {
+                x: body.velocity.x * 0.92,
+                y: Math.abs(body.velocity.y) * 0.58,
+              })
+            }
+          }
+        }
       }
       this._processPendingMerges()
       this._accumulatorMs -= FIXED_STEP_MS
@@ -468,10 +1298,19 @@ export class TitanDropEngine {
 
         if (isTitan) {
           this.titanCount += 1
+          const verCfg = getGameVersion(this.versionId)
+          if (verCfg.features.enableTitanWeapons) {
+            this.lanceCharges += 1
+          }
+          if (verCfg.features.enableGtfo && getDifficultyMode(this.difficultyId).allowShake) {
+            this.shakeCharges += 1
+          }
           this._spawnTitanCelebration(spawned.position.x, spawned.position.y)
           this.callbacks.onTitanForged?.({
             titanCount: this.titanCount,
             score: this.score,
+            lanceCharges: this.lanceCharges,
+            shakeCharges: this.shakeCharges,
           })
         } else {
           this._spawnMergeEffects(spawned.position.x, spawned.position.y, newTier, newShip.score)
@@ -662,29 +1501,40 @@ export class TitanDropEngine {
     let hasBreach = false
     this.breachingBodyIds.clear()
 
-    for (const body of this.shipBodies.values()) {
-      const age = this.elapsedMs - (body.plugin.createdAtMs || 0)
-      const physAge = body.plugin.physicsAgeMs ?? age
-      // 子弹时间下：已落地碰撞的舰船仍按真实时间快速参与临界判定；刚投放仍在空中缓降的舰船按物理时长豁免，避免空中误报
-      const settled =
-        physAge >= GAME_CONFIG.DROP_GRACE_MS ||
-        (body.plugin.hasCollided && age >= 380)
-      if (!settled) continue
+    // 引力震荡或长枪末日演出豁免期内不判定警戒线预警/越线报警
+    const inGrace = this.shakeGraceMs > 0 || this.lanceGraceMs > 0
+    if (!inGrace) {
+      for (const body of this.shipBodies.values()) {
+        const age = this.elapsedMs - (body.plugin.createdAtMs || 0)
+        const physAge = body.plugin.physicsAgeMs ?? age
+        // 正在快速向下坠落的舰船不计入警戒线越线（避免同一点高频连投时空中下落触发误报）
+        if (!body.isStatic && body.velocity.y > 0.85) continue
 
-      const radius = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
-      const topEdge = body.position.y - radius
+        const minCollideAge = body.plugin.isFromMerge ? 380 : 580
+        // 子弹时间下：已落地碰撞的舰船仍按真实时间快速参与临界判定；刚投放仍在空中缓降的舰船按物理时长豁免，避免空中误报
+        const settled =
+          physAge >= GAME_CONFIG.DROP_GRACE_MS ||
+          (body.plugin.hasCollided && age >= minCollideAge)
+        if (!settled) continue
 
-      if (topEdge < dangerY) {
-        hasBreach = true
-        hasWarning = true
-        this.breachingBodyIds.add(body.id)
-      } else if (topEdge <= warningY) {
-        hasWarning = true
+        const radius = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
+        const topEdge = body.position.y - radius
+
+        if (topEdge < dangerY) {
+          hasBreach = true
+          hasWarning = true
+          this.breachingBodyIds.add(body.id)
+        } else if (topEdge <= warningY) {
+          hasWarning = true
+        }
       }
     }
 
     const prevStatus = this.dangerStatus
-    if (hasBreach) {
+    if (inGrace) {
+      this.dangerStatus = 'safe'
+      this.dangerElapsedMs = 0
+    } else if (hasBreach) {
       this.dangerStatus = 'breach'
       this.dangerElapsedMs += dt
     } else if (hasWarning) {
@@ -695,9 +1545,10 @@ export class TitanDropEngine {
       this.dangerElapsedMs = Math.max(0, this.dangerElapsedMs - dt * 2.2)
     }
 
-    // 渐进式时间膨胀（TiDi）判定：10 艘起从 90% 逐步降至 30 艘 10%（越线临界同样进入 10% 子弹时间）
+    // 渐进式时间膨胀（TiDi）判定：按当前版本阈值
     const shipCount = this.shipBodies.size
-    const nextTiDi = computeTiDiState(shipCount, this.dangerStatus)
+    const verCfg = getGameVersion(this.versionId)
+    const nextTiDi = computeTiDiState(shipCount, this.dangerStatus, verCfg.features.tidiMaxShipCount)
 
     const prevTiDiActive = this.tidiActive
     const prevTiDiPercent = this.tidiPercent
@@ -788,6 +1639,14 @@ export class TitanDropEngine {
       s.radius = s.radius + (s.maxRadius - s.radius) * Math.min(1, dt * 0.012 + t * 0.06)
     }
 
+    for (let i = this.wormholeBeams.length - 1; i >= 0; i--) {
+      const b = this.wormholeBeams[i]
+      b.life += dt
+      if (b.life >= b.maxLife) {
+        this.wormholeBeams.splice(i, 1)
+      }
+    }
+
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i]
       ft.life += dt
@@ -801,7 +1660,22 @@ export class TitanDropEngine {
 
   /** 获取当前运行状态快照（供 HUD 同步） */
   getSnapshot() {
+    let subcapCount = 0
+    for (const body of this.shipBodies.values()) {
+      if (!body.isStatic && (body.plugin.shipTier || 0) < CAPITAL_MIN_TIER) {
+        subcapCount += 1
+      }
+    }
+    const verCfg = getGameVersion(this.versionId)
+    const allowShake = Boolean(
+      verCfg.features.enableGtfo && getDifficultyMode(this.difficultyId).allowShake
+    )
+    const enableTitanWeapons = Boolean(verCfg.features.enableTitanWeapons)
     return {
+      versionId: verCfg.id,
+      versionTag: verCfg.tag,
+      versionShortTag: verCfg.shortTag,
+      isLegacyVersion: verCfg.isLegacy,
       difficultyId: this.difficultyId,
       score: this.score,
       titanCount: this.titanCount,
@@ -810,6 +1684,7 @@ export class TitanDropEngine {
       currentTier: this.currentTier,
       nextTier: this.nextTier,
       shipCount: this.shipBodies.size,
+      subcapCount,
       dangerStatus: this.dangerStatus,
       dangerProgress: Math.min(1, this.dangerElapsedMs / GAME_CONFIG.GAME_OVER_DELAY_MS),
       tidiActive: this.tidiActive,
@@ -817,12 +1692,27 @@ export class TitanDropEngine {
       tidiReason: this.tidiReason,
       timeScale: this.matterEngine?.timing?.timeScale ?? 1,
       targetTimeScale: this.tidiTargetTimeScale,
-      allowShake: Boolean(getDifficultyMode(this.difficultyId).allowShake),
+      allowShake,
+      shakeCharges: allowShake ? this.shakeCharges : 0,
       shakeCooldownMs: this.shakeCooldownMs,
+      shakeGraceMs: this.shakeGraceMs,
       shakeReady:
-        Boolean(getDifficultyMode(this.difficultyId).allowShake) &&
+        allowShake &&
+        this.shakeCharges > 0 &&
         this.shakeCooldownMs <= 0 &&
-        this.shipBodies.size > 0 &&
+        subcapCount > 0 &&
+        !this.isGameOver,
+      lanceCharges: enableTitanWeapons ? this.lanceCharges : 0,
+      hasTitanOnBoard: Boolean(this.findLanceOriginTitan()),
+      isLanceAiming: enableTitanWeapons && this.isLanceAiming,
+      lanceAimWeapon: this.lanceAimWeapon,
+      lanceActive: Boolean(this.activeLance),
+      activeWeaponType: this.activeLance?.weaponType || null,
+      lanceReady:
+        enableTitanWeapons &&
+        this.lanceCharges > 0 &&
+        Boolean(this.findLanceOriginTitan()) &&
+        !this.activeLance &&
         !this.isGameOver,
       isGameOver: this.isGameOver,
     }
@@ -831,7 +1721,10 @@ export class TitanDropEngine {
   /** 获取结算战报摘要 */
   getSummary() {
     const highestShip = getShipConfig(this.maxTier)
+    const verCfg = getGameVersion(this.versionId)
     return {
+      versionId: verCfg.id,
+      versionTag: verCfg.tag,
       difficultyId: this.difficultyId,
       score: this.score,
       titanCount: this.titanCount,
@@ -857,6 +1750,7 @@ export class TitanDropEngine {
     for (const body of this.shipBodies.values()) {
       ships.push({
         tier: body.plugin.shipTier,
+        hp: typeof body.plugin.hp === 'number' ? Math.round(body.plugin.hp) : undefined,
         x: round2(body.position.x),
         y: round2(body.position.y),
         angle: round2(body.angle),
@@ -866,6 +1760,7 @@ export class TitanDropEngine {
     }
     return {
       version: 1,
+      versionId: this.versionId,
       difficultyId: this.difficultyId,
       score: Math.round(this.score),
       titanCount: this.titanCount,
@@ -878,6 +1773,8 @@ export class TitanDropEngine {
       aimX: round2(this.aimX),
       elapsedMs: Math.round(this.elapsedMs),
       shakeCooldownMs: Math.round(this.shakeCooldownMs),
+      shakeCharges: this.shakeCharges,
+      lanceCharges: this.lanceCharges,
       ships,
       savedAt: new Date().toISOString(),
     }
@@ -912,6 +1809,7 @@ export class TitanDropEngine {
       }
       validShips.push({
         tier,
+        hp: Number.isFinite(Number(item.hp)) ? Number(item.hp) : undefined,
         x,
         y,
         angle: Number.isFinite(Number(item.angle)) ? Number(item.angle) : 0,
@@ -920,8 +1818,9 @@ export class TitanDropEngine {
       })
     }
 
-    // 先重置物理世界到对应难度
-    this.reset(diffMode.id)
+    // 先重置物理世界到对应难度与版本
+    const verId = getGameVersion(state.versionId || this.versionId).id
+    this.reset(diffMode.id, verId)
 
     this.score = Math.max(0, Math.round(Number(state.score) || 0))
     this.titanCount = Math.max(0, Math.floor(Number(state.titanCount) || 0))
@@ -946,7 +1845,7 @@ export class TitanDropEngine {
 
     let highestTier = Math.max(diffMode.minDropTier, Math.min(SHIPS.length - 1, Math.floor(Number(state.maxTier) || 0)))
     for (const s of validShips) {
-      const body = this.spawnShipBody(s.tier, s.x, s.y, { isFromMerge: true })
+      const body = this.spawnShipBody(s.tier, s.x, s.y, { isFromMerge: true, hp: s.hp })
       Body.setAngle(body, s.angle)
       // 恢复时轻度衰减初速度，避免棋盘瞬间弹跳
       Body.setVelocity(body, {
@@ -961,10 +1860,15 @@ export class TitanDropEngine {
 
     this.maxTier = highestTier
     this.cooldownRemainingMs = 0
+    const maxShakeCd = diffMode.shakeCooldownMs || GAME_CONFIG.SHAKE_COOLDOWN_MS
     this.shakeCooldownMs = Math.max(
       0,
-      Math.min(GAME_CONFIG.SHAKE_COOLDOWN_MS, Math.round(Number(state.shakeCooldownMs) || 0))
+      Math.min(maxShakeCd, Math.round(Number(state.shakeCooldownMs) || 0))
     )
+    if (typeof state.shakeCharges === 'number' && Number.isFinite(state.shakeCharges)) {
+      this.shakeCharges = Math.max(0, Math.floor(state.shakeCharges))
+    }
+    this.lanceCharges = Math.max(0, Math.floor(Number(state.lanceCharges) || 0))
     // 续盘瞬间清零越线累计计时，留给玩家完整的反应时间
     this.dangerElapsedMs = 0
     this._evaluateDangerAndTiDi(0)

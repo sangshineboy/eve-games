@@ -836,7 +836,7 @@ export class SoundEngine {
   }
 
   /**
-   * 简单版「摇一摇」引力震荡脉冲音效（低频涌动 + 清脆能量波纹）
+   * 引力震荡脉冲音效（低频涌动 + 清脆能量波纹）
    */
   playGravityShake() {
     const ctx = this._ensureReady()

@@ -235,23 +235,70 @@ body {
 
 .brand-emblem {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(250, 204, 21, 0.25), rgba(56, 189, 248, 0.25));
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.28), rgba(6, 14, 30, 0.94));
   border: 1px solid var(--border-gold);
-  color: var(--gold);
-  font-size: 13px;
-  box-shadow: 0 0 12px rgba(250, 204, 21, 0.25);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.32);
+}
+
+.brand-emblem__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .brand-titles {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.version-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.28);
+  color: var(--cyan-bright);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.version-pill:hover {
+  border-color: var(--cyan-bright);
+  background: rgba(14, 116, 144, 0.45);
+}
+
+.version-pill:active {
+  transform: scale(0.95);
+}
+
+.version-pill.is-legacy {
+  border-color: rgba(245, 158, 11, 0.72);
+  background: rgba(180, 83, 9, 0.3);
+  color: #fde68a;
 }
 
 .brand-title {
@@ -595,14 +642,28 @@ body {
   text-align: center;
 }
 
-/* 简单版专属「摇一摇」操作条（单手拇指可触，不挤占 375px 窄屏画布高度） */
+/* 底部超级武器操作区（双行布局：第 1 行引力传输力场振荡器，第 2 行泰坦三大主动末日武器） */
 .shake-bar {
   width: 100%;
   max-width: 446px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 5px;
+}
+
+.weapon-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.weapon-row[hidden] {
+  display: none;
 }
 
 .shake-btn {
@@ -610,8 +671,8 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 14px;
+  height: 32px;
+  padding: 0 13px 0 8px;
   border-radius: 999px;
   border: 1px solid rgba(52, 211, 153, 0.72);
   background: linear-gradient(90deg, rgba(16, 185, 129, 0.28), rgba(14, 165, 233, 0.24));
@@ -623,6 +684,27 @@ body {
   cursor: pointer;
   box-shadow: 0 0 14px rgba(16, 185, 129, 0.22);
   transition: transform 0.1s ease, filter 0.15s ease, opacity 0.15s ease;
+}
+
+.shake-btn__icon-wrap {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.45), rgba(4, 12, 28, 0.92));
+  border: 1px solid rgba(110, 231, 183, 0.72);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.4);
+}
+
+.shake-btn__icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .shake-btn:hover:not(:disabled) {
@@ -646,6 +728,193 @@ body {
   font-size: 11px;
   color: var(--text-dim);
   white-space: nowrap;
+}
+
+/* 泰坦长枪末日武器按钮（颜色随当前所选种族阵营自动切换） */
+.lance-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--lance-primary, #facc15);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--lance-outer, #d97706) 36%, rgba(15, 23, 42, 0.88)),
+    color-mix(in srgb, var(--lance-primary, #facc15) 26%, rgba(15, 23, 42, 0.88))
+  );
+  color: #fffbeb;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--lance-primary, #facc15) 38%, transparent);
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lance-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.lance-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.lance-btn.is-aiming {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 20px var(--lance-primary, #facc15);
+}
+
+.lance-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.lance-btn__icon-wrap {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, var(--lance-primary, #facc15), #1c1917);
+  border: 1px solid var(--lance-primary, #facc15);
+}
+
+.lance-btn__icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 玻色力场发生器按钮（冰蓝时空扭曲主题，反旗舰专精） */
+.boson-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.85);
+  background: linear-gradient(90deg, rgba(29, 78, 216, 0.42), rgba(14, 165, 233, 0.3));
+  color: #e0f2fe;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.34);
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.boson-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.boson-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.boson-btn.is-aiming {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 20px #38bdf8;
+}
+
+.boson-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.boson-btn__icon-wrap {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, #38bdf8, #0c1b3a);
+  border: 1px solid #7dd3fc;
+}
+
+.boson-btn__icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 扫射末日按钮（100° 扇形横扫长枪，专清批量小船） */
+.reaper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(168, 85, 247, 0.85);
+  background: linear-gradient(90deg, rgba(126, 34, 206, 0.42), rgba(236, 72, 153, 0.28));
+  color: #fae8ff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 15px rgba(192, 132, 252, 0.34);
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reaper-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.reaper-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.reaper-btn.is-aiming {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 20px #c084fc;
+}
+
+.reaper-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.reaper-btn__icon-wrap {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, #c084fc, #2e1065);
+  border: 1px solid #d8b4fe;
+}
+
+.reaper-btn__icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 /* 桌面端右侧 11 级舰船合成链路图鉴 */
@@ -894,6 +1163,29 @@ body {
   flex-wrap: wrap;
 }
 
+.km-header__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.km-version-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(14, 116, 144, 0.25);
+  color: var(--cyan-bright);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.km-version-pill.is-legacy {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(180, 83, 9, 0.28);
+  color: #fde68a;
+}
+
 .km-badge {
   font-size: 11px;
   font-weight: 800;
@@ -1101,6 +1393,69 @@ body {
   border-color: rgba(148, 163, 184, 0.65);
 }
 
+/* 结算页 B 站作者引流卡片 */
+.km-bilibili-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(251, 114, 153, 0.45);
+  background: linear-gradient(90deg, rgba(251, 114, 153, 0.14), rgba(0, 161, 214, 0.12));
+  color: var(--text-main);
+  text-decoration: none;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.km-bilibili-card:hover {
+  border-color: rgba(251, 114, 153, 0.85);
+  background: linear-gradient(90deg, rgba(251, 114, 153, 0.22), rgba(0, 161, 214, 0.18));
+  transform: translateY(-1px);
+}
+
+.km-bilibili-card__icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(251, 114, 153, 0.2);
+  color: #fb7299;
+}
+
+.km-bilibili-card__copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.km-bilibili-card__title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffe4ec;
+}
+
+.km-bilibili-card__sub {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.km-bilibili-card__cta {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #fb7299;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 .share-fallback {
   display: flex;
   flex-direction: column;
@@ -1268,6 +1623,135 @@ body {
   max-width: 520px;
 }
 
+.modal-card--version {
+  max-width: 540px;
+}
+
+.version-modal-intro {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.version-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(4, 10, 24, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.version-card.is-active {
+  border-color: var(--cyan);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.16);
+}
+
+.version-card.is-legacy.is-active {
+  border-color: var(--gold);
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.18);
+}
+
+.version-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.version-card__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.version-card__title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.version-card__badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.24);
+  color: var(--cyan-bright);
+}
+
+.version-card.is-legacy .version-card__badge {
+  border-color: rgba(245, 158, 11, 0.6);
+  background: rgba(180, 83, 9, 0.24);
+  color: #fde68a;
+}
+
+.version-card__date {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.version-card__summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+
+.version-card__changes {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.version-card__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.version-switch-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cyan);
+  background: rgba(14, 116, 144, 0.32);
+  color: #e0f2fe;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.15s ease, background 0.15s ease;
+}
+
+.version-switch-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.version-switch-btn:disabled {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+  cursor: default;
+}
+
 .info-modal-body {
   display: flex;
   flex-direction: column;
@@ -1428,10 +1912,36 @@ body {
     font-size: 10px;
   }
 
+  .shake-bar {
+    gap: 4px;
+  }
+
+  .weapon-row {
+    gap: 5px;
+  }
+
   .shake-btn {
-    height: 28px;
-    padding: 0 11px;
-    font-size: 11.5px;
+    height: 27px;
+    padding: 0 9px 0 5px;
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .shake-btn__icon-wrap,
+  .lance-btn__icon-wrap,
+  .boson-btn__icon-wrap,
+  .reaper-btn__icon-wrap {
+    width: 17px;
+    height: 17px;
+  }
+
+  .lance-btn,
+  .boson-btn,
+  .reaper-btn {
+    height: 27px;
+    padding: 0 9px 0 5px;
+    gap: 4px;
+    font-size: 11px;
   }
 
   .shake-bar__tip {
@@ -1439,13 +1949,23 @@ body {
   }
 
   .brand-emblem {
-    width: 22px;
-    height: 22px;
-    font-size: 11px;
+    width: 20px;
+    height: 20px;
+    font-size: 10px;
+  }
+
+  .brand-title-row {
+    gap: 4px;
   }
 
   .brand-title {
-    font-size: 14px;
+    font-size: 13px;
+  }
+
+  .version-pill {
+    height: 17px;
+    padding: 0 4.5px;
+    font-size: 9.5px;
   }
 
   .brand-subtitle {
@@ -1453,12 +1973,12 @@ body {
   }
 
   .top-nav__actions {
-    gap: 4px;
+    gap: 3px;
   }
 
   .hud-btn {
-    height: 30px;
-    padding: 0 7px;
+    height: 28px;
+    padding: 0 6px;
     font-size: 11px;
   }
 
@@ -1763,6 +2283,44 @@ html[data-theme='light'] .shake-btn:disabled {
   box-shadow: none;
 }
 
+html[data-theme='light'] .lance-btn {
+  color: #0f172a;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--lance-primary, #facc15) 28%, #ffffff),
+    color-mix(in srgb, var(--lance-outer, #d97706) 18%, #ffffff)
+  );
+  border-color: var(--lance-outer, #d97706);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--lance-primary, #facc15) 28%, transparent);
+}
+
+html[data-theme='light'] .boson-btn {
+  color: #0c4a6e;
+  background: linear-gradient(90deg, #e0f2fe, #e0e7ff);
+  border-color: #0284c7;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.2);
+}
+
+html[data-theme='light'] .reaper-btn {
+  color: #581c87;
+  background: linear-gradient(90deg, #f3e8ff, #fce7f3);
+  border-color: #9333ea;
+  box-shadow: 0 4px 12px rgba(147, 51, 234, 0.2);
+}
+
+html[data-theme='light'] .km-bilibili-card {
+  background: linear-gradient(90deg, #fff1f5, #f0f9ff);
+  border-color: rgba(251, 114, 153, 0.52);
+}
+
+html[data-theme='light'] .km-bilibili-card:hover {
+  background: linear-gradient(90deg, #ffe4ec, #e0f2fe);
+}
+
+html[data-theme='light'] .km-bilibili-card__title {
+  color: #9d174d;
+}
+
 html[data-theme='light'] .footer-stats-btn {
   background: #f8fafc;
   color: #334155;
@@ -1784,3 +2342,43 @@ html[data-theme='light'] .stats-note-box--accent {
   border-color: rgba(2, 132, 199, 0.28);
 }
 
+html[data-theme='light'] .version-pill,
+html[data-theme='light'] .km-version-pill {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.4);
+}
+
+html[data-theme='light'] .version-pill.is-legacy,
+html[data-theme='light'] .km-version-pill.is-legacy {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: rgba(217, 119, 6, 0.5);
+}
+
+html[data-theme='light'] .version-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+html[data-theme='light'] .version-card__badge {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+html[data-theme='light'] .version-card.is-legacy .version-card__badge {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+html[data-theme='light'] .version-switch-btn {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #0284c7;
+}
+
+html[data-theme='light'] .version-switch-btn:disabled {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: #10b981;
+}

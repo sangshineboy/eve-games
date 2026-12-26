@@ -8,7 +8,15 @@
  * - 发光圆形护盾舰船（离屏高清精灵缓存 + 泰坦圣辉脉冲 + 直立等级标签）
  * - 合成冲击波、粒子烟花、飘字、全屏金色闪光与震屏特效
  */
-import { GAME_CONFIG, TITAN_TIER, getFactionShipConfig } from '../config/ships.js'
+import {
+  BOSON_WEAPON_CONFIG,
+  CAPITAL_MIN_TIER,
+  GAME_CONFIG,
+  TITAN_TIER,
+  getFactionLanceConfig,
+  getFactionReaperConfig,
+  getFactionShipConfig,
+} from '../config/ships.js'
 import { getActiveFactionId, getCachedShipSprite } from './shipSprites.js'
 
 const STAR_COUNT = 54
@@ -67,6 +75,18 @@ export class GameRenderer {
     return ((clientX - rect.left) / rect.width) * GAME_CONFIG.WORLD_WIDTH
   }
 
+  /** 将屏幕客户端坐标映射为物理世界 (x, y) 坐标（供泰坦长枪 360° 瞄准） */
+  clientToWorld(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) {
+      return { x: GAME_CONFIG.WORLD_WIDTH / 2, y: GAME_CONFIG.WORLD_HEIGHT / 2 }
+    }
+    return {
+      x: ((clientX - rect.left) / rect.width) * GAME_CONFIG.WORLD_WIDTH,
+      y: ((clientY - rect.top) / rect.height) * GAME_CONFIG.WORLD_HEIGHT,
+    }
+  }
+
   /**
    * 渲染完整一帧画面
    * @param {import('./engine.js').TitanDropEngine} engine
@@ -96,8 +116,15 @@ export class GameRenderer {
 
     this._drawBackdrop(ctx, W, H, engine, this._dilatedMs)
     this._drawDangerLine(ctx, W, engine, this._dilatedMs)
-    this._drawAimGuide(ctx, engine, nowMs)
+    if (engine.isLanceAiming) {
+      this._drawLanceAimCorridor(ctx, engine, nowMs)
+    } else {
+      this._drawAimGuide(ctx, engine, nowMs)
+    }
     this._drawShips(ctx, engine, this._dilatedMs)
+    if (engine.activeLance) {
+      this._drawActiveLance(ctx, engine, nowMs)
+    }
     this._drawEffects(ctx, W, H, engine)
 
     ctx.restore()
@@ -192,16 +219,30 @@ export class GameRenderer {
 
   _drawDangerLine(ctx, W, engine, nowMs) {
     const y = GAME_CONFIG.DANGER_LINE_Y
-    const isWarning = engine.dangerStatus === 'warning'
-    const isBreach = engine.dangerStatus === 'breach'
+    const isShakeGrace = (engine.shakeGraceMs || 0) > 0
+    const isWarning = !isShakeGrace && engine.dangerStatus === 'warning'
+    const isBreach = !isShakeGrace && engine.dangerStatus === 'breach'
     const pulse = 0.5 + 0.5 * Math.sin(nowMs * (isBreach ? 0.018 : 0.007))
 
     ctx.save()
-    ctx.strokeStyle = isBreach
-      ? `rgba(248, 113, 113, ${0.72 + pulse * 0.28})`
-      : isWarning
-        ? `rgba(251, 146, 60, ${0.55 + pulse * 0.35})`
-        : 'rgba(239, 68, 68, 0.42)'
+
+    // 引力震荡豁免期：绘制顶部能量封顶护盾条，防止满屏弹射的舰船飞出画面
+    if (isShakeGrace) {
+      const shieldGrad = ctx.createLinearGradient(0, 0, W, 0)
+      shieldGrad.addColorStop(0, 'rgba(52, 211, 153, 0.12)')
+      shieldGrad.addColorStop(0.5, `rgba(52, 211, 153, ${0.55 + pulse * 0.3})`)
+      shieldGrad.addColorStop(1, 'rgba(56, 189, 248, 0.12)')
+      ctx.fillStyle = shieldGrad
+      ctx.fillRect(6, 2, W - 12, 4)
+    }
+
+    ctx.strokeStyle = isShakeGrace
+      ? `rgba(52, 211, 153, ${0.48 + pulse * 0.25})`
+      : isBreach
+        ? `rgba(248, 113, 113, ${0.72 + pulse * 0.28})`
+        : isWarning
+          ? `rgba(251, 146, 60, ${0.55 + pulse * 0.35})`
+          : 'rgba(239, 68, 68, 0.42)'
     ctx.lineWidth = isBreach ? 2.4 : 1.6
     ctx.setLineDash([8, 6])
     ctx.lineDashOffset = -(nowMs * 0.015)
@@ -211,17 +252,23 @@ export class GameRenderer {
     ctx.stroke()
     ctx.setLineDash([])
 
-    // 右侧微标：LOW STRUCTURE
+    // 右侧微标：LOW STRUCTURE / 引力震荡豁免
     ctx.font = '700 10px "JetBrains Mono", "Cascadia Mono", Consolas, monospace'
     ctx.textAlign = 'right'
     ctx.textBaseline = 'bottom'
-    ctx.fillStyle = isBreach
-      ? '#fca5a5'
-      : isWarning
-        ? '#fdba74'
-        : 'rgba(248, 113, 113, 0.55)'
+    ctx.fillStyle = isShakeGrace
+      ? '#6ee7b7'
+      : isBreach
+        ? '#fca5a5'
+        : isWarning
+          ? '#fdba74'
+          : 'rgba(248, 113, 113, 0.55)'
     ctx.fillText(
-      isBreach ? '⚠ LOW STRUCTURE // 越线警告' : 'LOW STRUCTURE 警戒线',
+      isShakeGrace
+        ? `🛡 引力震荡中 · 警报豁免 ${(engine.shakeGraceMs / 1000).toFixed(1)}s`
+        : isBreach
+          ? '⚠ LOW STRUCTURE // 越线警告'
+          : 'LOW STRUCTURE 警戒线',
       W - 10,
       y - 4
     )
@@ -394,11 +441,659 @@ export class GameRenderer {
         ctx.fillText(label, 0, tagY + 0.5)
       }
 
+      // 受损舰船专属护盾/结构血条（满血隐藏保持画面清爽，受损即显示剩余血量）
+      const hp = typeof body.plugin.hp === 'number' ? body.plugin.hp : ship.maxHp
+      const maxHp = body.plugin.maxHp || ship.maxHp || 100
+      if (hp < maxHp && hp > 0) {
+        const ratio = Math.max(0, Math.min(1, hp / maxHp))
+        const barW = Math.min(60, Math.max(24, Math.round(ship.radius * 1.12)))
+        const barH = ship.radius >= 50 ? 6 : 4.5
+        const barY = -ship.radius * 0.68
+        const fillColor =
+          ratio > 0.55 ? '#34d399' : ratio > 0.28 ? '#f59e0b' : '#f43f5e'
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.86)'
+        ctx.beginPath()
+        ctx.roundRect(-barW / 2 - 1, barY - barH / 2 - 1, barW + 2, barH + 2, 3)
+        ctx.fill()
+
+        ctx.fillStyle = fillColor
+        ctx.beginPath()
+        ctx.roundRect(-barW / 2, barY - barH / 2, Math.max(2, barW * ratio), barH, 2)
+        ctx.fill()
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)'
+        ctx.lineWidth = 0.7
+        ctx.strokeRect(-barW / 2 - 0.5, barY - barH / 2 - 0.5, barW + 1, barH + 1)
+      }
+
       ctx.restore()
     }
   }
 
+  /** 绘制泰坦末日武器 360° 预瞄引导区（长枪：双平行通道；玻色：冰蓝三射线扇形锥区） */
+  _drawLanceAimCorridor(ctx, engine, nowMs) {
+    const origin = engine.findLanceOriginTitan()
+    if (!origin) return
+
+    const ox = origin.position.x
+    const oy = origin.position.y
+    const angle = engine.lanceAimAngle
+    const isBoson = engine.lanceAimWeapon === 'boson'
+    const isReaper = engine.lanceAimWeapon === 'reaper'
+    const cfg = isBoson
+      ? BOSON_WEAPON_CONFIG
+      : isReaper
+        ? getFactionReaperConfig(getActiveFactionId())
+        : getFactionLanceConfig(getActiveFactionId())
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.009)
+
+    ctx.save()
+    ctx.translate(ox, oy)
+    ctx.rotate(angle)
+
+    if (isBoson || isReaper) {
+      const range = isBoson ? GAME_CONFIG.BOSON_RANGE : 620
+      const halfA = isBoson ? GAME_CONFIG.BOSON_HALF_ANGLE : GAME_CONFIG.REAPER_HALF_ANGLE
+
+      const coneGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, range)
+      coneGrad.addColorStop(0, cfg.guideFill)
+      coneGrad.addColorStop(0.75, cfg.guideFill)
+      coneGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.fillStyle = coneGrad
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.arc(0, 0, range, -halfA, halfA)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.strokeStyle = isReaper ? cfg.primary : cfg.guide
+      ctx.globalAlpha = 0.7 + pulse * 0.24
+      ctx.lineWidth = 1.6
+      for (const a of isBoson ? [-halfA, 0, halfA] : [-halfA, halfA]) {
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.lineTo(Math.cos(a) * range, Math.sin(a) * range)
+        ctx.stroke()
+      }
+
+      // 扫射末日预瞄时展示一条动态往复横扫预览光束，一眼看清扫射轨迹
+      if (isReaper) {
+        const previewA = -halfA + ((nowMs * 0.0014) % 1) * (halfA * 2)
+        ctx.strokeStyle = cfg.core
+        ctx.globalAlpha = 0.85
+        ctx.lineWidth = 2
+        ctx.setLineDash([8, 5])
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.lineTo(Math.cos(previewA) * range, Math.sin(previewA) * range)
+        ctx.stroke()
+        ctx.setLineDash([])
+      }
+
+      ctx.setLineDash([7, 5])
+      ctx.beginPath()
+      ctx.arc(0, 0, range, -halfA, halfA)
+      ctx.stroke()
+      ctx.setLineDash([])
+    } else {
+      const halfW = GAME_CONFIG.LANCE_HALF_WIDTH
+      const beamLen = 780
+
+      const fillGrad = ctx.createLinearGradient(0, 0, beamLen, 0)
+      fillGrad.addColorStop(0, cfg.guideFill)
+      fillGrad.addColorStop(0.75, cfg.guideFill)
+      fillGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.fillStyle = fillGrad
+      ctx.fillRect(0, -halfW, beamLen, halfW * 2)
+
+      ctx.strokeStyle = cfg.guide
+      ctx.globalAlpha = 0.72 + pulse * 0.24
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.moveTo(0, -halfW)
+      ctx.lineTo(beamLen, -halfW)
+      ctx.moveTo(0, halfW)
+      ctx.lineTo(beamLen, halfW)
+      ctx.stroke()
+
+      ctx.strokeStyle = cfg.primary
+      ctx.globalAlpha = 0.55 + pulse * 0.3
+      ctx.lineWidth = 1.2
+      ctx.setLineDash([8, 6])
+      ctx.lineDashOffset = -(nowMs * 0.05)
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(beamLen, 0)
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+
+    // 发射泰坦圆心锁定光环
+    ctx.globalAlpha = 0.85
+    ctx.strokeStyle = cfg.primary
+    ctx.lineWidth = 2.4
+    ctx.beginPath()
+    ctx.arc(0, 0, 26 + pulse * 6, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+
+    // 高亮标出命中区内的目标（克制目标用高饱和警示环，低伤目标用淡青色环）
+    for (const body of engine.shipBodies.values()) {
+      if (!engine.isBodyInDoomsdayArea(body, origin.id, ox, oy, angle, engine.lanceAimWeapon)) {
+        continue
+      }
+      const isCapital = body.plugin.shipTier >= CAPITAL_MIN_TIER
+      const isSmall = body.plugin.shipTier <= 3
+      const isEffective = isBoson ? isCapital : isReaper ? isSmall : !isCapital
+      const r = body.circleRadius || 18
+      ctx.save()
+      ctx.strokeStyle = isEffective ? (isBoson ? '#f43f5e' : cfg.primary) : 'rgba(148, 163, 184, 0.7)'
+      ctx.globalAlpha = isEffective ? 0.72 + pulse * 0.28 : 0.45 + pulse * 0.2
+      ctx.lineWidth = isEffective ? 2.4 : 1.4
+      ctx.setLineDash([5, 3])
+      ctx.beginPath()
+      ctx.arc(body.position.x, body.position.y, r + 5, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+    }
+  }
+
+  /**
+   * 绘制 EVE 泰坦末日武器实景特效：
+   * - 'lance'：参考《电磁长枪》视频三阶段（平行引导内吸 → 奇点爆发 → 炽白+阵营色湍流等离子长枪）
+   * - 'boson'：参考《泰坦波色欣赏》视频三阶段（三道冰蓝引导射线+引力透镜 → 锥形弧形玻色冲击波前连射+时空丝状流光）
+   */
+  _drawActiveLance(ctx, engine, nowMs) {
+    const lance = engine.activeLance
+    if (!lance) return
+    if (lance.weaponType === 'boson') {
+      this._drawActiveBoson(ctx, lance, nowMs)
+      return
+    }
+    if (lance.weaponType === 'reaper') {
+      this._drawActiveReaper(ctx, lance, nowMs)
+      return
+    }
+
+    const cfg = getFactionLanceConfig(lance.factionId)
+    const ox = lance.x
+    const oy = lance.y
+    const halfW = GAME_CONFIG.LANCE_HALF_WIDTH
+    const beamLen = 780
+    const chargeMs = GAME_CONFIG.LANCE_CHARGE_MS
+    const fireMs = GAME_CONFIG.LANCE_FIRE_MS
+    const fadeMs = GAME_CONFIG.LANCE_FADE_MS
+
+    ctx.save()
+    ctx.translate(ox, oy)
+    ctx.rotate(lance.angle)
+
+    if (lance.phase === 'charging') {
+      const p = Math.max(0, Math.min(1, lance.elapsedMs / chargeMs))
+      const corridorHalf = halfW * (1.12 - p * 0.42)
+
+      // 1. 平行引导光束通道（随充能逐步收紧增亮）
+      ctx.globalCompositeOperation = 'lighter'
+      const corrGrad = ctx.createLinearGradient(0, 0, beamLen, 0)
+      corrGrad.addColorStop(0, cfg.guideFill)
+      corrGrad.addColorStop(0.8, cfg.guideFill)
+      corrGrad.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = corrGrad
+      ctx.fillRect(0, -corridorHalf, beamLen, corridorHalf * 2)
+
+      ctx.strokeStyle = cfg.guide
+      ctx.globalAlpha = 0.45 + p * 0.55
+      ctx.lineWidth = 1.4 + p * 1.4
+      ctx.beginPath()
+      ctx.moveTo(0, -corridorHalf)
+      ctx.lineTo(beamLen, -corridorHalf)
+      ctx.moveTo(0, corridorHalf)
+      ctx.lineTo(beamLen, corridorHalf)
+      ctx.stroke()
+
+      // 2. 泰坦周身 8 道向心弯曲能量汇聚电弧（还原视频 00:00.5 - 00:04.5）
+      const arcOuter = 74 * (1 - p * 0.45) + 18
+      ctx.strokeStyle = p > 0.65 ? cfg.primary : cfg.guide
+      ctx.lineWidth = 1.6 + p * 1.4
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8 + nowMs * 0.003
+        const sx = Math.cos(a) * arcOuter
+        const sy = Math.sin(a) * arcOuter
+        const cx = Math.cos(a + 0.55) * (arcOuter * 0.48)
+        const cy = Math.sin(a + 0.55) * (arcOuter * 0.48)
+        ctx.globalAlpha = 0.35 + p * 0.6
+        ctx.beginPath()
+        ctx.moveTo(sx, sy)
+        ctx.quadraticCurveTo(cx, cy, 0, 0)
+        ctx.stroke()
+      }
+
+      // 3. 奇点聚能球与坍缩冲击环（还原视频 00:13.5 - 00:14.0）
+      if (p > 0.45) {
+        const orbP = (p - 0.45) / 0.55
+        const orbR = 14 + orbP * 32
+        const orbGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, orbR)
+        orbGrad.addColorStop(0, '#ffffff')
+        orbGrad.addColorStop(0.38, cfg.primary)
+        orbGrad.addColorStop(0.75, cfg.outer)
+        orbGrad.addColorStop(1, 'rgba(0,0,0,0)')
+        ctx.globalAlpha = 0.55 + orbP * 0.45
+        ctx.fillStyle = orbGrad
+        ctx.beginPath()
+        ctx.arc(0, 0, orbR, 0, Math.PI * 2)
+        ctx.fill()
+
+        ctx.strokeStyle = cfg.primary
+        ctx.lineWidth = 2.2
+        ctx.globalAlpha = (1 - orbP) * 0.9
+        ctx.beginPath()
+        ctx.arc(0, 0, 86 * (1 - orbP * 0.72), 0, Math.PI * 2)
+        ctx.stroke()
+      }
+
+      ctx.restore()
+      return
+    }
+
+    // Phase 2 (firing) & Phase 3 (fading)：炽白核心 + 阵营色宽幅等离子湍流长枪光束
+    const fireElapsed = Math.max(0, lance.elapsedMs - chargeMs)
+    const fadeRatio =
+      lance.phase === 'fading'
+        ? Math.max(0, 1 - (fireElapsed - fireMs) / fadeMs)
+        : 1
+    const igniteScale = Math.min(1, fireElapsed / 85)
+    const widthScale = igniteScale * (0.25 + fadeRatio * 0.75)
+    const jitter = Math.sin(nowMs * 0.09) * 2.5
+
+    ctx.globalCompositeOperation = 'lighter'
+
+    // 1. 宽幅外层体积辉光
+    const outerHalf = (halfW * 1.35 + jitter) * widthScale
+    const outerGrad = ctx.createLinearGradient(0, -outerHalf, 0, outerHalf)
+    outerGrad.addColorStop(0, 'rgba(0,0,0,0)')
+    outerGrad.addColorStop(0.25, cfg.outer)
+    outerGrad.addColorStop(0.5, cfg.primary)
+    outerGrad.addColorStop(0.75, cfg.outer)
+    outerGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.globalAlpha = 0.62 * fadeRatio
+    ctx.fillStyle = outerGrad
+    ctx.fillRect(0, -outerHalf, beamLen, outerHalf * 2)
+
+    // 2. 湍流等离子波动光鞘（沿光束高速向外涌动，还原视频中翻涌的炙热光枪边沿）
+    const sheathHalf = (halfW * 0.68) * widthScale
+    ctx.beginPath()
+    ctx.moveTo(0, -sheathHalf)
+    const stepX = 24
+    for (let x = 0; x <= beamLen; x += stepX) {
+      const wave =
+        Math.sin(x * 0.045 - nowMs * 0.048) * 5.2 +
+        Math.cos(x * 0.11 - nowMs * 0.072) * 2.6
+      ctx.lineTo(x, -(sheathHalf + wave * fadeRatio))
+    }
+    for (let x = beamLen; x >= 0; x -= stepX) {
+      const wave =
+        Math.sin(x * 0.045 - nowMs * 0.048 + 1.4) * 5.2 +
+        Math.cos(x * 0.11 - nowMs * 0.072 + 0.9) * 2.6
+      ctx.lineTo(x, sheathHalf + wave * fadeRatio)
+    }
+    ctx.closePath()
+    ctx.globalAlpha = 0.88 * fadeRatio
+    ctx.fillStyle = cfg.primary
+    ctx.fill()
+
+    // 3. 炽白超高能长枪内核
+    const coreHalf = Math.max(2, (8.5 + jitter * 0.45) * widthScale)
+    ctx.globalAlpha = 0.98 * fadeRatio
+    ctx.fillStyle = cfg.core
+    ctx.fillRect(0, -coreHalf, beamLen, coreHalf * 2)
+
+    // 4. 高速沿轴喷射的能量流光针
+    ctx.strokeStyle = cfg.core
+    ctx.lineWidth = 1.6
+    for (let i = 0; i < 6; i++) {
+      const offset = ((nowMs * 0.95 + i * 137) % beamLen)
+      const len = 38 + (i % 3) * 24
+      const yy = ((i % 2 === 0 ? 1 : -1) * (6 + (i * 4) % 18)) * widthScale
+      ctx.globalAlpha = 0.72 * fadeRatio
+      ctx.beginPath()
+      ctx.moveTo(offset, yy)
+      ctx.lineTo(offset + len, yy)
+      ctx.stroke()
+    }
+
+    // 5. 泰坦圆心耀眼发射奇点球（还原视频 00:14.5 - 00:28.5 泰坦舰首灼热光球）
+    const muzzleR = (38 + Math.sin(nowMs * 0.06) * 4) * widthScale
+    const muzzleGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, muzzleR)
+    muzzleGrad.addColorStop(0, '#ffffff')
+    muzzleGrad.addColorStop(0.32, cfg.core)
+    muzzleGrad.addColorStop(0.62, cfg.primary)
+    muzzleGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.globalAlpha = 0.96 * fadeRatio
+    ctx.fillStyle = muzzleGrad
+    ctx.beginPath()
+    ctx.arc(0, 0, muzzleR, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.strokeStyle = cfg.primary
+    ctx.lineWidth = 2.2
+    ctx.globalAlpha = 0.7 * fadeRatio
+    ctx.beginPath()
+    ctx.arc(0, 0, muzzleR * 0.85, 0, Math.PI * 2)
+    ctx.stroke()
+
+    ctx.restore()
+  }
+
+  /**
+   * 绘制 EVE 玻色力场发生器实景特效（参考《泰坦波色欣赏》视频）
+   * - 充能期：三道向外张开的冰蓝引导射线 + 泰坦周身冷蓝紫引力透镜波纹
+   * - 齐射期：扇形冰蓝时空扭曲光锥 + 连续高速向外推进的弧形波前 + 密集冰白丝状撕裂流光
+   */
+  _drawActiveBoson(ctx, lance, nowMs) {
+    const cfg = BOSON_WEAPON_CONFIG
+    const range = GAME_CONFIG.BOSON_RANGE
+    const halfA = GAME_CONFIG.BOSON_HALF_ANGLE
+    const chargeMs = GAME_CONFIG.BOSON_CHARGE_MS
+    const fireMs = GAME_CONFIG.BOSON_FIRE_MS
+    const fadeMs = GAME_CONFIG.BOSON_FADE_MS
+
+    ctx.save()
+    ctx.translate(lance.x, lance.y)
+    ctx.rotate(lance.angle)
+    ctx.globalCompositeOperation = 'lighter'
+
+    if (lance.phase === 'charging') {
+      const p = Math.max(0, Math.min(1, lance.elapsedMs / chargeMs))
+
+      // 1. 泰坦周身冷蓝紫色时空引力波纹（还原视频 00:01.3 - 00:06.6）
+      for (let i = 0; i < 3; i++) {
+        const ringP = (p * 1.4 + i * 0.33) % 1
+        const ringR = 92 * (1 - ringP * 0.75) + 14
+        ctx.strokeStyle = i === 0 ? '#a5b4fc' : '#38bdf8'
+        ctx.globalAlpha = (1 - ringP) * 0.65
+        ctx.lineWidth = 1.8 + p * 1.2
+        ctx.beginPath()
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+
+      // 2. 三道向锥形张开的冰蓝引导射线（带轻微弧度收缩呼吸）
+      const bend = Math.sin(p * Math.PI * 2) * 0.08
+      const rays = [-halfA + bend, 0, halfA - bend]
+      rays.forEach((a, idx) => {
+        ctx.strokeStyle = idx === 1 ? '#e0f2fe' : '#38bdf8'
+        ctx.globalAlpha = 0.5 + p * 0.48
+        ctx.lineWidth = idx === 1 ? 2.4 : 1.7
+        ctx.beginPath()
+        ctx.moveTo(14, 0)
+        ctx.quadraticCurveTo(
+          64,
+          Math.sin(a) * 42,
+          Math.cos(a) * range,
+          Math.sin(a) * range
+        )
+        ctx.stroke()
+      })
+
+      // 3. 发射口冰蓝聚能光点
+      const orbR = 12 + p * 20
+      const orbGrad = ctx.createRadialGradient(20, 0, 1, 20, 0, orbR)
+      orbGrad.addColorStop(0, '#ffffff')
+      orbGrad.addColorStop(0.45, '#38bdf8')
+      orbGrad.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.globalAlpha = 0.7 + p * 0.3
+      ctx.fillStyle = orbGrad
+      ctx.beginPath()
+      ctx.arc(20, 0, orbR, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.restore()
+      return
+    }
+
+    // Phase 2 (firing) & Phase 3 (fading)：锥形时空撕裂光幕 + 连续弧形玻色冲击波前
+    const fireElapsed = Math.max(0, lance.elapsedMs - chargeMs)
+    const fadeRatio =
+      lance.phase === 'fading'
+        ? Math.max(0, 1 - (fireElapsed - fireMs) / fadeMs)
+        : 1
+    const ignite = Math.min(1, fireElapsed / 100)
+    const activeRange = range * (0.28 + 0.72 * ignite)
+
+    // 裁剪到扇形锥体内绘制，保持边缘利落如真实玻色力场
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.arc(0, 0, activeRange + 16, -halfA, halfA)
+    ctx.closePath()
+    ctx.clip()
+
+    // 1. 锥形冰蓝-靛紫时空体积底光
+    const coneGrad = ctx.createRadialGradient(18, 0, 10, 18, 0, activeRange)
+    coneGrad.addColorStop(0, 'rgba(224, 242, 254, 0.85)')
+    coneGrad.addColorStop(0.28, 'rgba(56, 189, 248, 0.58)')
+    coneGrad.addColorStop(0.72, 'rgba(29, 78, 216, 0.34)')
+    coneGrad.addColorStop(1, 'rgba(30, 58, 138, 0)')
+    ctx.globalAlpha = 0.9 * fadeRatio
+    ctx.fillStyle = coneGrad
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.arc(0, 0, activeRange, -halfA, halfA)
+    ctx.closePath()
+    ctx.fill()
+
+    // 2. 22 道密集高速向外奔涌的冰白/天蓝时空撕裂丝状流光（还原视频标志性拉丝感）
+    for (let i = 0; i < 22; i++) {
+      const frac = (i / 21) * 2 - 1 // -1 .. +1
+      const jitterA = Math.sin(nowMs * 0.015 + i * 2.1) * 0.03
+      const rayA = frac * halfA * 0.94 + jitterA
+      const startR = 26 + ((nowMs * 0.42 + i * 53) % (activeRange * 0.65))
+      const segLen = 58 + (i % 4) * 32
+      const endR = Math.min(activeRange, startR + segLen)
+      const rayGrad = ctx.createLinearGradient(
+        Math.cos(rayA) * startR,
+        Math.sin(rayA) * startR,
+        Math.cos(rayA) * endR,
+        Math.sin(rayA) * endR
+      )
+      rayGrad.addColorStop(0, 'rgba(56, 189, 248, 0)')
+      rayGrad.addColorStop(0.55, i % 3 === 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(125, 211, 252, 0.85)')
+      rayGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
+
+      ctx.strokeStyle = rayGrad
+      ctx.globalAlpha = (0.45 + 0.45 * Math.abs(Math.sin(nowMs * 0.02 + i))) * fadeRatio
+      ctx.lineWidth = i % 3 === 0 ? 3.2 : 2.1
+      ctx.beginPath()
+      ctx.moveTo(Math.cos(rayA) * startR, Math.sin(rayA) * startR)
+      ctx.lineTo(Math.cos(rayA) * endR, Math.sin(rayA) * endR)
+      ctx.stroke()
+    }
+
+    // 3. 连续 4 道标志性弧形玻色冲击波前（从泰坦前方高速推进至锥区末端，还原视频 00:09.3 - 00:29.3）
+    for (let w = 0; w < 4; w++) {
+      const cycle = ((fireElapsed * 0.0024 + w * 0.25) % 1)
+      const waveR = 38 + cycle * (activeRange - 38)
+      const waveAlpha = Math.sin(cycle * Math.PI) * fadeRatio
+
+      // 厚重外层蓝晕弧
+      ctx.strokeStyle = '#38bdf8'
+      ctx.globalAlpha = waveAlpha * 0.72
+      ctx.lineWidth = 10 * (1 - cycle * 0.35)
+      ctx.beginPath()
+      ctx.arc(0, 0, waveR, -halfA * 1.02, halfA * 1.02)
+      ctx.stroke()
+
+      // 锐利炽白前沿弧线
+      ctx.strokeStyle = '#ffffff'
+      ctx.globalAlpha = waveAlpha * 0.95
+      ctx.lineWidth = 3.2 * (1 - cycle * 0.25)
+      ctx.beginPath()
+      ctx.arc(0, 0, waveR + 2, -halfA * 1.02, halfA * 1.02)
+      ctx.stroke()
+    }
+
+    // 4. 发射口冰蓝时空透镜核心
+    const muzzleR = 32 * fadeRatio
+    const muzzleGrad = ctx.createRadialGradient(18, 0, 2, 18, 0, muzzleR)
+    muzzleGrad.addColorStop(0, '#ffffff')
+    muzzleGrad.addColorStop(0.45, '#7dd3fc')
+    muzzleGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.globalAlpha = 0.92 * fadeRatio
+    ctx.fillStyle = muzzleGrad
+    ctx.beginPath()
+    ctx.arc(18, 0, muzzleR, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.restore()
+  }
+
+  /**
+   * 绘制扫射末日（Reaper 扇形横扫长枪）：
+   * - 充能期：展示 100° 横扫边界线并在起始边预热
+   * - 横扫期：已扫过扇区留下阵营色灼热余辉，单束炽白+阵营色修长激光从一端实时横扫到另一端
+   */
+  _drawActiveReaper(ctx, lance, nowMs) {
+    const cfg = getFactionReaperConfig(lance.factionId)
+    const beamLen = 780
+    const chargeMs = GAME_CONFIG.REAPER_CHARGE_MS
+    const sweepMs = GAME_CONFIG.REAPER_SWEEP_MS
+    const fadeMs = GAME_CONFIG.REAPER_FADE_MS
+    const startA = lance.sweepStartAngle
+    const endA = lance.sweepEndAngle
+    const curA = lance.currentAngle ?? startA
+
+    ctx.save()
+    ctx.translate(lance.x, lance.y)
+    ctx.globalCompositeOperation = 'lighter'
+
+    if (lance.phase === 'charging') {
+      const p = Math.max(0, Math.min(1, lance.elapsedMs / chargeMs))
+
+      // 两侧横扫边界线 + 起始边高亮预热光束
+      ctx.strokeStyle = cfg.guide
+      ctx.globalAlpha = 0.35 + p * 0.45
+      ctx.lineWidth = 1.4
+      for (const a of [startA, endA]) {
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.lineTo(Math.cos(a) * beamLen, Math.sin(a) * beamLen)
+        ctx.stroke()
+      }
+
+      ctx.strokeStyle = cfg.primary
+      ctx.globalAlpha = 0.55 + p * 0.45
+      ctx.lineWidth = 2 + p * 4
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(Math.cos(startA) * beamLen, Math.sin(startA) * beamLen)
+      ctx.stroke()
+
+      const orbR = 14 + p * 22
+      const orbGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, orbR)
+      orbGrad.addColorStop(0, '#ffffff')
+      orbGrad.addColorStop(0.5, cfg.primary)
+      orbGrad.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = orbGrad
+      ctx.beginPath()
+      ctx.arc(0, 0, orbR, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.restore()
+      return
+    }
+
+    const fireElapsed = Math.max(0, lance.elapsedMs - chargeMs)
+    const fadeRatio =
+      lance.phase === 'fading'
+        ? Math.max(0, 1 - (fireElapsed - sweepMs) / fadeMs)
+        : 1
+
+    // 1. 已横扫过的扇面灼热余辉残影（拖尾 32° 衰减）
+    const trailStart = Math.max(startA, curA - 0.56)
+    if (curA > trailStart) {
+      const trailGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, 560)
+      trailGrad.addColorStop(0, cfg.primary)
+      trailGrad.addColorStop(0.55, cfg.outer)
+      trailGrad.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.globalAlpha = 0.28 * fadeRatio
+      ctx.fillStyle = trailGrad
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.arc(0, 0, 560, trailStart, curA)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    // 2. 正在高速横扫的修长炽白+阵营色长枪光束
+    ctx.rotate(curA)
+    const outerHalf = 26 * fadeRatio
+    const outerGrad = ctx.createLinearGradient(0, -outerHalf, 0, outerHalf)
+    outerGrad.addColorStop(0, 'rgba(0,0,0,0)')
+    outerGrad.addColorStop(0.28, cfg.outer)
+    outerGrad.addColorStop(0.5, cfg.primary)
+    outerGrad.addColorStop(0.72, cfg.outer)
+    outerGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.globalAlpha = 0.68 * fadeRatio
+    ctx.fillStyle = outerGrad
+    ctx.fillRect(0, -outerHalf, beamLen, outerHalf * 2)
+
+    const midHalf = (11 + Math.sin(nowMs * 0.08) * 1.8) * fadeRatio
+    ctx.globalAlpha = 0.9 * fadeRatio
+    ctx.fillStyle = cfg.primary
+    ctx.fillRect(0, -midHalf, beamLen, midHalf * 2)
+
+    const coreHalf = Math.max(1.8, 5.2 * fadeRatio)
+    ctx.globalAlpha = 0.98 * fadeRatio
+    ctx.fillStyle = cfg.core
+    ctx.fillRect(0, -coreHalf, beamLen, coreHalf * 2)
+
+    // 泰坦圆心发射奇点球
+    const muzzleR = 30 * fadeRatio
+    const muzzleGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, muzzleR)
+    muzzleGrad.addColorStop(0, '#ffffff')
+    muzzleGrad.addColorStop(0.45, cfg.primary)
+    muzzleGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.globalAlpha = 0.95 * fadeRatio
+    ctx.fillStyle = muzzleGrad
+    ctx.beginPath()
+    ctx.arc(0, 0, muzzleR, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.restore()
+  }
+
   _drawEffects(ctx, W, H, engine) {
+    // 0. 末日武器虫洞传输轨迹（起止虫洞连线与出入口光点）
+    if (engine.wormholeBeams && engine.wormholeBeams.length > 0) {
+      for (const b of engine.wormholeBeams) {
+        const alpha = Math.max(0, 1 - b.life / b.maxLife)
+        ctx.save()
+        ctx.globalAlpha = alpha * 0.72
+        const grad = ctx.createLinearGradient(b.x1, b.y1, b.x2, b.y2)
+        grad.addColorStop(0, '#38bdf8')
+        grad.addColorStop(1, '#34d399')
+        ctx.strokeStyle = grad
+        ctx.lineWidth = Math.max(1, 2.4 * alpha)
+        ctx.setLineDash([6, 5])
+        ctx.beginPath()
+        ctx.moveTo(b.x1, b.y1)
+        ctx.lineTo(b.x2, b.y2)
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        ctx.fillStyle = '#38bdf8'
+        ctx.beginPath()
+        ctx.arc(b.x1, b.y1, 3.5 * alpha + 1, 0, Math.PI * 2)
+        ctx.fill()
+
+        ctx.fillStyle = '#6ee7b7'
+        ctx.beginPath()
+        ctx.arc(b.x2, b.y2, 4 * alpha + 1.5, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+
     // 1. 冲击波
     for (const s of engine.shockwaves) {
       const alpha = Math.max(0, 1 - s.life / s.maxLife)

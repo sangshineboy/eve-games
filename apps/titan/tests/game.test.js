@@ -7,12 +7,20 @@ import {
   TITAN_TIER,
   computeTiDiState,
   getDifficultyMode,
+  getFactionLanceConfig,
   getFactionShipConfig,
   getShipImageUrls,
   pickRandomDropTier,
 } from '../src/config/ships.js'
+import { CURRENT_VERSION_ID, GAME_VERSIONS, getGameVersion } from '../src/config/versions.js'
 import { SoundEngine } from '../src/game/audio.js'
 import { TitanDropEngine } from '../src/game/engine.js'
+import {
+  BILIBILI_AUTHOR_UID,
+  buildBilibiliSpaceUrls,
+  isMobileUserAgent,
+  launchBilibiliSpace,
+} from '../src/utils/bilibili.js'
 import { formatIsk } from '../src/utils/format.js'
 import {
   buildChallengeBannerText,
@@ -42,7 +50,7 @@ describe('11级舰船配置与 ISK 格式化', () => {
     expect(SHIPS[2].id).toBe('shuttle')
     for (let i = 0; i < SHIPS.length; i++) {
       expect(SHIPS[i].tier).toBe(i)
-      expect(SHIPS[i].level).toBe(i + 1)
+      expect(SHIPS[i].level).toBe(i)
       expect(typeof SHIPS[i].imageUrl).toBe('string')
       if (i > 0) {
         expect(SHIPS[i].radius).toBeGreaterThan(SHIPS[i - 1].radius)
@@ -51,11 +59,14 @@ describe('11级舰船配置与 ISK 格式化', () => {
     }
   })
 
-  it('三档难度随机投放生效：简单/中等从 Lv.2 新手船起投，困难从 Lv.1 太空舱起投；仅简单版允许摇一摇', () => {
-    expect(DIFFICULTY_MODES.map((m) => m.id)).toEqual(['easy', 'normal', 'hard'])
+  it('双档难度随机投放与冷却生效：简单版 Lv.1 起投 12s 冷却，中等版 Lv.0 太空舱起投 18s 冷却', () => {
+    expect(DIFFICULTY_MODES.map((m) => m.id)).toEqual(['easy', 'normal'])
     expect(getDifficultyMode('easy').allowShake).toBe(true)
-    expect(getDifficultyMode('normal').allowShake).toBe(false)
-    expect(getDifficultyMode('hard').allowShake).toBe(false)
+    expect(getDifficultyMode('easy').shakeCooldownMs).toBe(12000)
+    expect(getDifficultyMode('normal').allowShake).toBe(true)
+    expect(getDifficultyMode('normal').shakeCooldownMs).toBe(18000)
+    // 无效或历史难度 ID 自动安全回退至中等版
+    expect(getDifficultyMode('hard').id).toBe('normal')
 
     for (let i = 0; i < 200; i++) {
       const easyTier = pickRandomDropTier(Math.random, 'easy')
@@ -63,20 +74,18 @@ describe('11级舰船配置与 ISK 格式化', () => {
       expect(easyTier).toBeLessThanOrEqual(GAME_CONFIG.MAX_DROP_TIER)
 
       const normalTier = pickRandomDropTier(Math.random, 'normal')
-      expect(normalTier).toBeGreaterThanOrEqual(1)
+      expect(normalTier).toBeGreaterThanOrEqual(0)
       expect(normalTier).toBeLessThanOrEqual(GAME_CONFIG.MAX_DROP_TIER)
-
-      const hardTier = pickRandomDropTier(Math.random, 'hard')
-      expect(hardTier).toBeGreaterThanOrEqual(0)
-      expect(hardTier).toBeLessThanOrEqual(GAME_CONFIG.MAX_DROP_TIER)
     }
 
     const easyEngine = new TitanDropEngine({ difficultyId: 'easy' })
     expect(easyEngine.currentTier).toBeGreaterThanOrEqual(1)
     expect(easyEngine.maxTier).toBe(1)
+    expect(easyEngine.shakeCharges).toBe(5)
 
-    const hardEngine = new TitanDropEngine({ difficultyId: 'hard' })
-    expect(hardEngine.maxTier).toBe(0)
+    const normalEngine = new TitanDropEngine({ difficultyId: 'normal' })
+    expect(normalEngine.maxTier).toBe(0)
+    expect(normalEngine.shakeCharges).toBe(3)
   })
 
   it('按 EVE 风格正确格式化万 / 亿 / 万亿 ISK', () => {
@@ -129,8 +138,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine.dropCurrentShip(210)).toBeNull()
     expect(engine.shipBodies.size).toBe(1)
 
-    // 推进 550ms 超过 500ms 冷却后可正常投放
-    for (let i = 0; i < 34; i++) {
+    // 推进 267ms 超过 250ms 冷却后可正常投放
+    for (let i = 0; i < 16; i++) {
       engine.step(16.67)
     }
     const second = engine.dropCurrentShip(140)
@@ -173,10 +182,184 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     }
 
     expect(engine.titanCount).toBe(1)
+    expect(engine.lanceCharges).toBe(1)
+    expect(engine.shakeCharges).toBe(4) // 中等版初始 3 次 + 合出泰坦 +1 次
     expect(onTitanForged).toHaveBeenCalledTimes(1)
     expect(engine.flashAlpha).toBeGreaterThan(0.5)
     expect(engine.particles.length).toBeGreaterThan(40)
     expect(engine.score).toBe(SHIPS[TITAN_TIER].score)
+  })
+
+  it('合出泰坦攒 1 发种族专属长枪末日武器，以泰坦圆心充能齐射并气化弹道内非泰坦舰船', () => {
+    // 四大帝国阵营对应不同颜色的长枪末日武器
+    const colors = ['amarr', 'caldari', 'gallente', 'minmatar'].map(
+      (id) => getFactionLanceConfig(id).primary
+    )
+    expect(new Set(colors).size).toBe(4)
+
+    const onLanceCharge = vi.fn()
+    const onLanceFire = vi.fn()
+    const engine = new TitanDropEngine({
+      rng: () => 0.3,
+      onLanceCharge,
+      onLanceFire,
+    })
+
+    // 合成出 1 艘泰坦（自动获赠 1 发长枪）
+    const rSuper = SHIPS[9].radius
+    engine.spawnShipBody(9, 210 - rSuper * 0.7, 500, { isFromMerge: true })
+    engine.spawnShipBody(9, 210 + rSuper * 0.7, 500, { isFromMerge: true })
+    for (let i = 0; i < 15; i++) engine.step(16.67)
+    expect(engine.lanceCharges).toBe(1)
+
+    const titan = engine.findLanceOriginTitan()
+    expect(titan).not.toBeNull()
+    titan.isStatic = true
+
+    // 在泰坦正上方（弹道内）放 2 艘船，在右侧远端（弹道外）放 1 艘船
+    const inBeam1 = engine.spawnShipBody(3, titan.position.x, titan.position.y - 160, {
+      isFromMerge: true,
+    })
+    const inBeam2 = engine.spawnShipBody(5, titan.position.x + 10, titan.position.y - 260, {
+      isFromMerge: true,
+    })
+    const outOfBeam = engine.spawnShipBody(3, titan.position.x + 150, titan.position.y - 10, {
+      isFromMerge: true,
+    })
+    inBeam1.isStatic = true
+    inBeam2.isStatic = true
+    outOfBeam.isStatic = true
+
+    // 进入瞄准并朝正上方 (-PI/2) 发射加达里动能长枪
+    expect(engine.toggleLanceAiming(true)).toBe(true)
+    const scoreBefore = engine.score
+    expect(engine.fireLance('caldari', -Math.PI / 2)).toBe(true)
+    expect(onLanceCharge).toHaveBeenCalledTimes(1)
+    expect(engine.lanceCharges).toBe(0)
+    expect(engine.activeLance?.phase).toBe('charging')
+
+    // 推进 700ms 跨过 620ms 充能期，触发长枪齐射气化弹道内 2 艘船
+    for (let i = 0; i < 20; i++) engine.step(35)
+    expect(onLanceFire).toHaveBeenCalledTimes(1)
+    expect(onLanceFire.mock.calls[0][0].hitCount).toBe(2)
+    expect(engine.score).toBe(scoreBefore + SHIPS[3].score + SHIPS[5].score)
+    expect(engine.shipBodies.has(titan.id)).toBe(true)
+    expect(engine.shipBodies.has(outOfBeam.id)).toBe(true)
+    expect(engine.shipBodies.has(inBeam1.id)).toBe(false)
+    expect(engine.shipBodies.has(inBeam2.id)).toBe(false)
+
+    // 推进至长枪齐射 + 消散完全结束
+    for (let i = 0; i < 45; i++) engine.step(40)
+    expect(engine.activeLance).toBeNull()
+  })
+
+  it('舰船血量与双末日克制：长枪秒小船/轻伤旗舰，玻色力场重创秒旗舰/轻伤小船', () => {
+    const engine = new TitanDropEngine({ rng: () => 0.3 })
+    const titan = engine.spawnShipBody(TITAN_TIER, 210, 520, { isFromMerge: true })
+    titan.isStatic = true
+
+    // 1. 长枪测试：在正上方放 1 艘小旗舰（600 HP）和 1 艘护卫舰（80 HP）
+    const capForLance = engine.spawnShipBody(8, 210, 320, { isFromMerge: true })
+    const subForLance = engine.spawnShipBody(3, 210, 200, { isFromMerge: true })
+    capForLance.isStatic = true
+    subForLance.isStatic = true
+    engine.lanceCharges = 2
+
+    expect(engine.fireLance('amarr', -Math.PI / 2)).toBe(true)
+    for (let i = 0; i < 20; i++) engine.step(35)
+    // 小船被长枪 300 伤害直接秒杀；旗舰只掉 150 血存活（剩余 450 HP）
+    expect(engine.shipBodies.has(subForLance.id)).toBe(false)
+    expect(engine.shipBodies.has(capForLance.id)).toBe(true)
+    expect(capForLance.plugin.hp).toBe(SHIPS[8].maxHp - GAME_CONFIG.LANCE_CAPITAL_DAMAGE)
+
+    // 推进至长枪结束
+    for (let i = 0; i < 45; i++) engine.step(40)
+    expect(engine.activeLance).toBeNull()
+
+    // 2. 玻色力场测试：放 1 艘满血大航（900 HP）和 1 艘满血护卫舰（80 HP）在扇区内
+    const superForBoson = engine.spawnShipBody(9, 250, 320, { isFromMerge: true })
+    const subForBoson = engine.spawnShipBody(3, 185, 290, { isFromMerge: true })
+    superForBoson.isStatic = true
+    subForBoson.isStatic = true
+
+    expect(engine.fireBoson('amarr', -Math.PI / 2)).toBe(true)
+    for (let i = 0; i < 20; i++) engine.step(35)
+    // 玻色 1000 伤害直接秒杀满血大航（900 HP）与残血小旗舰（450 HP）；小船仅扣 35 血存活（剩余 45 HP）
+    expect(engine.shipBodies.has(superForBoson.id)).toBe(false)
+    expect(engine.shipBodies.has(capForLance.id)).toBe(false)
+    expect(engine.shipBodies.has(subForBoson.id)).toBe(true)
+    expect(subForBoson.plugin.hp).toBe(SHIPS[3].maxHp - GAME_CONFIG.BOSON_SUBCAP_DAMAGE)
+  })
+
+  it('扫射末日（Reaper）：100° 扇形从一端实时横扫至另一端，低伤（90 HP）批量清小船、轻伤大船与旗舰', () => {
+    const engine = new TitanDropEngine({ rng: () => 0.3 })
+    const titan = engine.spawnShipBody(TITAN_TIER, 210, 520, { isFromMerge: true })
+    titan.isStatic = true
+
+    // 在正上方 100° 扇区左右两侧分别放置小船（护卫 80 HP / 穿梭机 60 HP）、驱逐（100 HP）与小旗舰（600 HP）
+    const leftFrig = engine.spawnShipBody(3, 100, 340, { isFromMerge: true })
+    const midDest = engine.spawnShipBody(4, 210, 290, { isFromMerge: true })
+    const rightShuttle = engine.spawnShipBody(2, 320, 340, { isFromMerge: true })
+    const capShip = engine.spawnShipBody(8, 290, 250, { isFromMerge: true })
+    // 放在泰坦正下方（扇区外）的小船应完全不受影响
+    const outsideShip = engine.spawnShipBody(1, 50, 560, { isFromMerge: true })
+
+    leftFrig.isStatic = true
+    midDest.isStatic = true
+    rightShuttle.isStatic = true
+    capShip.isStatic = true
+    outsideShip.isStatic = true
+
+    engine.lanceCharges = 1
+    expect(engine.fireReaper('gallente', -Math.PI / 2)).toBe(true)
+
+    // 推进 550ms 刚进入横扫前期，光束先扫到左侧护卫舰，尚未扫到右侧穿梭机
+    for (let i = 0; i < 20; i++) engine.step(35) // 700ms (520ms 充能 + 180ms 横扫)
+    expect(engine.shipBodies.has(leftFrig.id)).toBe(false)
+    expect(engine.shipBodies.has(rightShuttle.id)).toBe(true)
+
+    // 继续推进至整轮横扫与消散完成
+    for (let i = 0; i < 65; i++) engine.step(35)
+    expect(engine.activeLance).toBeNull()
+
+    // 扇区内所有 Lv.1~Lv.4 小船被秒杀；驱逐舰（100 HP）剩 10 HP；小旗舰（600 HP）剩 510 HP；扇区外无伤
+    expect(engine.shipBodies.has(rightShuttle.id)).toBe(false)
+    expect(engine.shipBodies.has(midDest.id)).toBe(true)
+    expect(midDest.plugin.hp).toBe(SHIPS[4].maxHp - GAME_CONFIG.REAPER_DAMAGE)
+    expect(engine.shipBodies.has(capShip.id)).toBe(true)
+    expect(capShip.plugin.hp).toBe(SHIPS[8].maxHp - GAME_CONFIG.REAPER_DAMAGE)
+    expect(engine.shipBodies.has(outsideShip.id)).toBe(true)
+    expect(outsideShip.plugin.hp).toBe(SHIPS[1].maxHp)
+  })
+
+  it('版本注册表与 v1.0 初代怀旧版模式：关闭主动末日与引力振荡，结算摘要携带版本号', () => {
+    expect(CURRENT_VERSION_ID).toBe('2.0')
+    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.0', '1.0'])
+    expect(getGameVersion('1.0').isLegacy).toBe(true)
+
+    const v1Engine = new TitanDropEngine({
+      rng: () => 0.4,
+      difficultyId: 'easy',
+      versionId: '1.0',
+    })
+    expect(v1Engine.getSnapshot().versionTag).toBe('v1.0 怀旧版')
+    expect(v1Engine.getSnapshot().allowShake).toBe(false)
+
+    // v1.0 怀旧版即使在简单难度下也不启用引力振荡器与泰坦主动末日武器
+    v1Engine.dropCurrentShip(200)
+    expect(v1Engine.triggerShake()).toBe(false)
+
+    const rSuper = SHIPS[9].radius
+    v1Engine.spawnShipBody(9, 140, 500, { isFromMerge: true })
+    v1Engine.spawnShipBody(9, 140 + rSuper * 1.6, 500, { isFromMerge: true })
+    for (let i = 0; i < 15; i++) v1Engine.step(16.67)
+    expect(v1Engine.titanCount).toBe(1)
+    expect(v1Engine.lanceCharges).toBe(0)
+    expect(v1Engine.toggleLanceAiming(true, 'lance')).toBe(false)
+
+    const summary = v1Engine.getSummary()
+    expect(summary.versionId).toBe('1.0')
+    expect(summary.versionTag).toBe('v1.0 怀旧版')
   })
 
   it('两艘泰坦碰撞触发末日武器超载爆炸，双倍加分并释放星域空间', () => {
@@ -197,62 +380,59 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine.score).toBe(SHIPS[TITAN_TIER].score * GAME_CONFIG.TITAN_CLASH_MULTIPLIER)
   })
 
-  it('渐进式 TiDi 10 艘从 90% 起步、满 30 艘才达 10%，且子弹时间依然正常判定舰船临界', () => {
-    expect(computeTiDiState(9, 'safe')).toEqual({
+  it('渐进式 TiDi 20 艘从 90% 起步、满 50 艘才达 10%，且子弹时间依然正常判定舰船临界', () => {
+    expect(computeTiDiState(19, 'safe')).toEqual({
       active: false,
       percent: 100,
       timeScale: 1,
       reason: '',
     })
-    expect(computeTiDiState(10, 'safe').percent).toBe(90)
-    expect(computeTiDiState(15, 'safe').percent).toBe(70)
-    expect(computeTiDiState(18, 'safe').percent).toBe(58)
-    expect(computeTiDiState(20, 'safe').percent).toBe(50)
-    expect(computeTiDiState(25, 'safe').percent).toBe(30)
-    expect(computeTiDiState(29, 'safe').percent).toBe(14)
+    expect(computeTiDiState(20, 'safe').percent).toBe(90)
+    expect(computeTiDiState(35, 'safe').percent).toBe(50)
+    expect(computeTiDiState(49, 'safe').percent).toBe(13)
 
-    const extreme = computeTiDiState(30, 'safe')
+    const extreme = computeTiDiState(50, 'safe')
     expect(extreme.percent).toBe(10)
     expect(extreme.timeScale).toBe(GAME_CONFIG.TIDI_MIN_TIME_SCALE)
     expect(extreme.timeScale).toBeLessThanOrEqual(0.35)
 
-    // 未满 30 艘但舰船越线临界时，依然触发 10% 子弹时间
+    // 未满 50 艘但舰船越线临界时，依然触发 10% 子弹时间
     const breachTiDi = computeTiDiState(5, 'breach')
     expect(breachTiDi.percent).toBe(10)
     expect(breachTiDi.timeScale).toBe(GAME_CONFIG.TIDI_MIN_TIME_SCALE)
 
-    // 实战引擎测试：用棋盘错位网格摆放互不碰撞合并的 10 -> 18 -> 30 艘，验证 90% -> 58% -> 10%
+    // 实战引擎测试：用紧凑网格摆放互不碰撞合并的 20 -> 35 -> 50 艘，验证 90% -> 50% -> 10%
     const onGameOver = vi.fn()
     const engine = new TitanDropEngine({ rng: () => 0.3, onGameOver })
     const spawnGrid = (startIdx, endIdx) => {
       for (let i = startIdx; i < endIdx; i++) {
-        const col = i % 6
-        const row = Math.floor(i / 6)
-        const tier = (row * 2 + col) % 3
-        const b = engine.spawnShipBody(tier, 36 + col * 68, 590 - row * 68, { isFromMerge: true })
+        const col = i % 10
+        const row = Math.floor(i / 10)
+        const tier = (row * 2 + col) % 2
+        const b = engine.spawnShipBody(tier, 24 + col * 41, 596 - row * 48, { isFromMerge: true })
         b.isStatic = true
       }
     }
 
-    spawnGrid(0, 10)
+    spawnGrid(0, 20)
     for (let i = 0; i < 15; i++) engine.step(16.67)
     expect(engine.tidiActive).toBe(true)
     expect(engine.tidiPercent).toBe(90)
 
-    spawnGrid(10, 18)
+    spawnGrid(20, 35)
     for (let i = 0; i < 30; i++) engine.step(16.67)
-    expect(engine.shipBodies.size).toBe(18)
-    expect(engine.tidiPercent).toBe(58)
+    expect(engine.shipBodies.size).toBe(35)
+    expect(engine.tidiPercent).toBe(50)
 
-    spawnGrid(18, 30)
+    spawnGrid(35, 50)
     for (let i = 0; i < 65; i++) engine.step(16.67)
-    expect(engine.shipBodies.size).toBe(30)
+    expect(engine.shipBodies.size).toBe(50)
     expect(engine.tidiPercent).toBe(10)
     expect(engine.matterEngine.timing.timeScale).toBe(GAME_CONFIG.TIDI_MIN_TIME_SCALE)
 
-    // 即使处于 TiDi 10%，投放冷却仍严格按真实 0.5 秒恢复，绝不卡手
+    // 即使处于 TiDi 10%，投放冷却仍严格按真实 0.25 秒恢复，绝不卡手
     engine.cooldownRemainingMs = GAME_CONFIG.DROP_COOLDOWN_MS
-    for (let i = 0; i < 31; i++) engine.step(16.67)
+    for (let i = 0; i < 16; i++) engine.step(16.67)
     expect(engine.cooldownRemainingMs).toBe(0)
 
     // 在 10% 子弹时间内，若有已落定舰船越过红色警戒线，临界判定与 2.5s 倒计时依然照常生效
@@ -297,6 +477,24 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(onGameOver).toHaveBeenCalledTimes(1)
   })
 
+  it('同一点高频连投下落期间不会触发警戒线误报', () => {
+    const onDangerTick = vi.fn()
+    const engine = new TitanDropEngine({ rng: () => 0.5, onDangerTick })
+
+    // 在同一 X=210 位置按 250ms 极限冷却连续投放 8 艘舰船（容器远未堆满）
+    for (let drop = 0; drop < 8; drop++) {
+      expect(engine.dropCurrentShip(210)).not.toBeNull()
+      for (let step = 0; step < 16; step++) {
+        engine.step(16.67)
+      }
+    }
+
+    const falseAlarms = onDangerTick.mock.calls.filter(([info]) => info.status !== 'safe')
+    expect(falseAlarms).toHaveLength(0)
+    expect(engine.dangerStatus).toBe('safe')
+    expect(engine.dangerElapsedMs).toBe(0)
+  })
+
   it('局中自动存盘导出与断点续玩恢复完整保留舰船、分数与难度，并抵御损坏数据', () => {
     const engine1 = new TitanDropEngine({ rng: () => 0.3, difficultyId: 'easy' })
     // 未落船前不产生空存档
@@ -329,33 +527,92 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine2.importSaveState(null)).toBe(false)
   })
 
-  it('摇一摇功能仅简单版可用，触发后施加受控震荡并进入 12 秒冷却', () => {
+  it('末日武器·引力传输力场振荡器：简单/中等分别进入 12s/18s 冷却，虫洞随机移动常规船、旗舰免疫且豁免期不报警', () => {
     const normalEngine = new TitanDropEngine({ rng: () => 0.4, difficultyId: 'normal' })
+    expect(normalEngine.shakeCharges).toBe(3)
     normalEngine.dropCurrentShip(200)
+    expect(normalEngine.triggerShake()).toBe(true)
+    expect(normalEngine.shakeCharges).toBe(2)
+    expect(normalEngine.shakeCooldownMs).toBe(18000)
+
+    // 次数耗尽时即使冷却归零也无法再次触发
+    normalEngine.shakeCharges = 0
+    normalEngine.shakeCooldownMs = 0
     expect(normalEngine.triggerShake()).toBe(false)
 
-    const hardEngine = new TitanDropEngine({ rng: () => 0.4, difficultyId: 'hard' })
-    hardEngine.dropCurrentShip(200)
-    expect(hardEngine.triggerShake()).toBe(false)
-
     const onShake = vi.fn()
-    const easyEngine = new TitanDropEngine({ rng: () => 0.4, difficultyId: 'easy', onShake })
-    // 场上无船时不能空摇
+    const onDangerTick = vi.fn()
+    const easyEngine = new TitanDropEngine({
+      rng: () => 0.4,
+      difficultyId: 'easy',
+      onShake,
+      onDangerTick,
+    })
+    // 场上无船时不能激活
     expect(easyEngine.triggerShake()).toBe(false)
 
-    const ship = easyEngine.dropCurrentShip(200)
+    // 场上仅有旗舰（Lv.9 小旗舰 / Lv.11 泰坦）时，质量过大无法传输且不消耗冷却
+    const capOnly = easyEngine.spawnShipBody(8, 120, 520, { isFromMerge: true })
+    expect(easyEngine.triggerShake()).toBe(false)
+    expect(easyEngine.shakeCooldownMs).toBe(0)
+    const capBeforeX = capOnly.position.x
+    const capBeforeY = capOnly.position.y
+
+    // 放入常规舰船 + 越线静止船，验证常规船被虫洞随机移动、旗舰原地免疫、豁免期不报警
+    const ship = easyEngine.dropCurrentShip(240)
+    const highShip = easyEngine.spawnShipBody(5, 280, GAME_CONFIG.DANGER_LINE_Y + 6, {
+      isFromMerge: true,
+    })
+    highShip.isStatic = true
     for (let i = 0; i < 40; i++) easyEngine.step(16.67)
+    onDangerTick.mockClear()
+
+    const shipBeforeX = ship.position.x
+    const shipBeforeY = ship.position.y
+    const capPreX = capOnly.position.x
+    const capPreY = capOnly.position.y
 
     expect(easyEngine.triggerShake()).toBe(true)
     expect(onShake).toHaveBeenCalledTimes(1)
+    expect(onShake.mock.calls[0][0].movedCount).toBe(1)
+    expect(onShake.mock.calls[0][0].immuneCapitalCount).toBe(1)
+    expect(easyEngine.wormholeBeams.length).toBe(1)
     expect(easyEngine.shakeCooldownMs).toBe(GAME_CONFIG.SHAKE_COOLDOWN_MS)
-    expect(Math.abs(ship.velocity.x) + Math.abs(ship.velocity.y)).toBeGreaterThan(1)
+    expect(easyEngine.shakeGraceMs).toBe(GAME_CONFIG.SHAKE_GRACE_MS)
 
-    // 冷却期内禁止连摇
+    // 常规船发生虫洞随机位移 + 弹射速度；旗舰原地不动（质量过大免疫）
+    expect(
+      Math.hypot(ship.position.x - shipBeforeX, ship.position.y - shipBeforeY)
+    ).toBeGreaterThan(5)
+    expect(Math.abs(ship.velocity.y)).toBeGreaterThanOrEqual(3)
+    expect(capOnly.position.x).toBe(capPreX)
+    expect(capOnly.position.y).toBe(capPreY)
+    expect(capBeforeX).toBeGreaterThan(0)
+    expect(capBeforeY).toBeGreaterThan(0)
+    expect(easyEngine.dangerStatus).toBe('safe')
+    expect(easyEngine.dangerElapsedMs).toBe(0)
+
+    // 震荡豁免期内推进 2.2 秒：舰船不会飞出顶部且绝不触发 warning/breach 报警
+    for (let i = 0; i < 44; i++) {
+      easyEngine.step(50)
+      expect(ship.position.y).toBeGreaterThanOrEqual(ship.circleRadius)
+      expect(easyEngine.dangerStatus).toBe('safe')
+      expect(easyEngine.dangerElapsedMs).toBe(0)
+    }
+    const alarmCalls = onDangerTick.mock.calls.filter(([info]) => info.status !== 'safe')
+    expect(alarmCalls).toHaveLength(0)
+
+    // 冷却期内禁止连点
     expect(easyEngine.triggerShake()).toBe(false)
 
-    // 推进 12.2 秒后冷却结束，可再次摇一摇
-    for (let i = 0; i < 245; i++) easyEngine.step(50)
+    // 豁免期结束后（再推进 1.5 秒），仍停留在警戒线上方的船恢复正常临界判定
+    for (let i = 0; i < 30; i++) easyEngine.step(50)
+    expect(easyEngine.shakeGraceMs).toBe(0)
+    expect(easyEngine.dangerStatus).toBe('breach')
+
+    // 移走越线船并推进至 12 秒冷却结束，可再次激活
+    highShip.position.y = 520
+    for (let i = 0; i < 200; i++) easyEngine.step(50)
     expect(easyEngine.shakeCooldownMs).toBe(0)
     expect(easyEngine.triggerShake()).toBe(true)
   })
@@ -609,6 +866,75 @@ describe('SoundEngine v2 程序化音效管线', () => {
       expect(sound.playLowStructureAlarm(true, 1)).toBe(true)
     } finally {
       nowSpy.mockRestore()
+    }
+  })
+})
+
+describe('关注 B 站作者手机端直唤 App 与网页回退', () => {
+  it('正确识别手机端与桌面端 User-Agent 并构造标准 bilibili://space Scheme', () => {
+    expect(isMobileUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148')).toBe(true)
+    expect(isMobileUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile')).toBe(true)
+    expect(isMobileUserAgent('Mozilla/5.0 (Phone; OpenHarmony 5.0) AppleWebKit/537.36')).toBe(true)
+    expect(isMobileUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0')).toBe(false)
+
+    const urls = buildBilibiliSpaceUrls(BILIBILI_AUTHOR_UID)
+    expect(urls.appUrl).toBe('bilibili://space/172859920')
+    expect(urls.webUrl).toBe('https://space.bilibili.com/172859920')
+  })
+
+  it('手机端先尝试 bilibili://space 唤起 App；成功切后台则取消回退，未唤起则自动回退网页版', () => {
+    vi.useFakeTimers()
+    try {
+      const makeEventHub = () => {
+        const map = new Map()
+        return {
+          hidden: false,
+          visibilityState: 'visible',
+          addEventListener(type, fn) {
+            map.set(type, fn)
+          },
+          removeEventListener(type, fn) {
+            if (map.get(type) === fn) map.delete(type)
+          },
+          emit(type) {
+            const fn = map.get(type)
+            if (fn) fn()
+          },
+        }
+      }
+
+      // 场景 A：App 成功唤起（页面切后台），超时后不再回退网页
+      const docA = makeEventHub()
+      const winA = makeEventHub()
+      const visitedA = []
+      launchBilibiliSpace('172859920', {
+        fallbackDelayMs: 1200,
+        navigate: (url) => visitedA.push(url),
+        win: winA,
+        doc: docA,
+      })
+      expect(visitedA).toEqual(['bilibili://space/172859920'])
+      docA.hidden = true
+      docA.visibilityState = 'hidden'
+      docA.emit('visibilitychange')
+      vi.advanceTimersByTime(1500)
+      expect(visitedA).toEqual(['bilibili://space/172859920'])
+
+      // 场景 B：未安装 App 或被 WebView 拦截（页面始终停留），超时后自动回退网页主页
+      const docB = makeEventHub()
+      const winB = makeEventHub()
+      const visitedB = []
+      launchBilibiliSpace('172859920', {
+        fallbackDelayMs: 1200,
+        navigate: (url) => visitedB.push(url),
+        win: winB,
+        doc: docB,
+      })
+      expect(visitedB).toEqual(['bilibili://space/172859920'])
+      vi.advanceTimersByTime(1250)
+      expect(visitedB).toEqual(['bilibili://space/172859920', 'https://space.bilibili.com/172859920'])
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

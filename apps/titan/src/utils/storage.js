@@ -9,12 +9,14 @@ import {
   getDifficultyMode,
   getFactionSkin,
 } from '../config/ships.js'
+import { CURRENT_VERSION_ID, getGameVersion } from '../config/versions.js'
 
 const LEGACY_RECORD_KEY = 'eve_titan_drop_record_v1'
 const RECORD_KEY_PREFIX = 'eve_titan_drop_record_v2_'
 const AUTOSAVE_KEY_PREFIX = 'eve_titan_drop_autosave_v1_'
 const FACTION_STORAGE_KEY = 'eve_titan_drop_faction_v1'
 const DIFFICULTY_STORAGE_KEY = 'eve_titan_drop_difficulty_v1'
+const VERSION_STORAGE_KEY = 'eve_titan_drop_version_v1'
 
 const DEFAULT_RECORD = {
   bestScore: 0,
@@ -28,15 +30,22 @@ function getRecordKey(difficultyId = DEFAULT_DIFFICULTY_ID) {
   return `${RECORD_KEY_PREFIX}${getDifficultyMode(difficultyId).id}`
 }
 
-function getAutosaveKey(difficultyId = DEFAULT_DIFFICULTY_ID) {
-  return `${AUTOSAVE_KEY_PREFIX}${getDifficultyMode(difficultyId).id}`
+function getAutosaveKey(difficultyId = DEFAULT_DIFFICULTY_ID, versionId = CURRENT_VERSION_ID) {
+  const ver = getGameVersion(versionId).id
+  const diff = getDifficultyMode(difficultyId).id
+  return ver === '2.0'
+    ? `${AUTOSAVE_KEY_PREFIX}${diff}`
+    : `${AUTOSAVE_KEY_PREFIX}${ver}_${diff}`
 }
 
-/** 读取指定难度的局中自动存档（用于断点续玩） */
-export function loadAutosaveState(difficultyId = DEFAULT_DIFFICULTY_ID) {
+/** 读取指定版本与难度的局中自动存档（用于断点续玩） */
+export function loadAutosaveState(
+  difficultyId = DEFAULT_DIFFICULTY_ID,
+  versionId = CURRENT_VERSION_ID
+) {
   try {
     if (typeof localStorage === 'undefined') return null
-    const raw = localStorage.getItem(getAutosaveKey(difficultyId))
+    const raw = localStorage.getItem(getAutosaveKey(difficultyId, versionId))
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null
@@ -46,31 +55,59 @@ export function loadAutosaveState(difficultyId = DEFAULT_DIFFICULTY_ID) {
   }
 }
 
-/** 写入指定难度的局中自动存档 */
-export function saveAutosaveState(state, difficultyId) {
+/** 写入指定版本与难度的局中自动存档 */
+export function saveAutosaveState(state, difficultyId, versionId = CURRENT_VERSION_ID) {
   const modeId = getDifficultyMode(difficultyId || state?.difficultyId || DEFAULT_DIFFICULTY_ID).id
+  const verId = getGameVersion(versionId || state?.versionId || CURRENT_VERSION_ID).id
   try {
     if (typeof localStorage === 'undefined') return false
     if (!state) {
-      localStorage.removeItem(getAutosaveKey(modeId))
+      localStorage.removeItem(getAutosaveKey(modeId, verId))
       return true
     }
-    localStorage.setItem(getAutosaveKey(modeId), JSON.stringify(state))
+    localStorage.setItem(getAutosaveKey(modeId, verId), JSON.stringify(state))
     return true
   } catch {
     return false
   }
 }
 
-/** 清除指定难度的局中自动存档（结算或手动重开时调用） */
-export function clearAutosaveState(difficultyId = DEFAULT_DIFFICULTY_ID) {
+/** 清除指定版本与难度的局中自动存档（结算或手动重开时调用） */
+export function clearAutosaveState(
+  difficultyId = DEFAULT_DIFFICULTY_ID,
+  versionId = CURRENT_VERSION_ID
+) {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(getAutosaveKey(difficultyId))
+      localStorage.removeItem(getAutosaveKey(difficultyId, versionId))
     }
   } catch {
     // 隐私模式安全忽略
   }
+}
+
+/** 读取当前选中的游戏版本偏好（默认 v2.0） */
+export function loadVersionPreference() {
+  try {
+    if (typeof localStorage === 'undefined') return CURRENT_VERSION_ID
+    const saved = localStorage.getItem(VERSION_STORAGE_KEY)
+    return getGameVersion(saved || CURRENT_VERSION_ID).id
+  } catch {
+    return CURRENT_VERSION_ID
+  }
+}
+
+/** 保存选中的游戏版本偏好 */
+export function saveVersionPreference(versionId) {
+  const validId = getGameVersion(versionId).id
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(VERSION_STORAGE_KEY, validId)
+    }
+  } catch {
+    // 隐私模式下忽略
+  }
+  return validId
 }
 
 /** 读取已保存的阵营皮肤偏好 */

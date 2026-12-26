@@ -21,7 +21,7 @@
         } catch (e) {}
       })();
     </script>
-    <title>合成大泰坦 v1.0 · EVE Titan Drop</title>
+    <title>合成大泰坦 · EVE Titan Drop</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -58,9 +58,30 @@
       <header class="top-nav">
         <div class="top-nav__row">
           <div class="top-nav__brand">
-            <span class="brand-emblem" aria-hidden="true">◆</span>
+            <span class="brand-emblem" aria-hidden="true">
+              <img
+                id="brand-avatar-icon"
+                class="brand-emblem__img"
+                src="https://image.evepc.163.com/Render/11567_256.png"
+                alt=""
+                width="26"
+                height="26"
+                decoding="async"
+              />
+            </span>
             <div class="brand-titles">
-              <h1 class="brand-title">合成大泰坦</h1>
+              <div class="brand-title-row">
+                <h1 class="brand-title">合成大泰坦</h1>
+                <button
+                  id="btn-version"
+                  class="version-pill mono"
+                  type="button"
+                  title="点击查看更新日志或切换 v1.0 怀旧版"
+                  aria-label="查看版本更新日志与切换怀旧版"
+                >
+                  v2.0
+                </button>
+              </div>
               <span class="brand-subtitle">EVE TITAN DROP // NEW EDEN</span>
             </div>
           </div>
@@ -198,16 +219,92 @@
           </div>
 
           <div id="shake-bar" class="shake-bar" hidden>
-            <button
-              id="btn-shake"
-              class="shake-btn"
-              type="button"
-              title="简单版专属：点击或直接摇晃手机，释放引力波晃动星域促成连消（快捷键 S）"
-            >
-              <span aria-hidden="true">📳</span>
-              <span id="shake-btn-text">摇一摇 · 晃动星域</span>
-            </button>
-            <span class="shake-bar__tip">支持直接摇晃手机</span>
+            <div id="shake-row-gtfo" class="weapon-row" hidden>
+              <button
+                id="btn-shake"
+                class="shake-btn"
+                type="button"
+                title="末日武器 · 引力传输力场振荡器：虫洞随机移动常规舰船（Lv.8+ 旗舰免疫；简单 5 次/12s，中等 3 次/18s，合泰坦 +1 次，快捷键 S）"
+              >
+                <span class="shake-btn__icon-wrap" aria-hidden="true">
+                  <img
+                    id="shake-weapon-icon"
+                    class="shake-btn__icon"
+                    src="https://image.evepc.163.com/Type/40634_64.png"
+                    alt=""
+                    width="20"
+                    height="20"
+                    decoding="async"
+                  />
+                </span>
+                <span id="shake-btn-text">末日武器 · 引力传输力场振荡器</span>
+              </button>
+            </div>
+
+            <div id="shake-row-titan" class="weapon-row" hidden>
+              <button
+                id="btn-lance"
+                class="lance-btn"
+                type="button"
+                title="长枪末日武器（反小船）：一发秒杀弹道内所有常规船（Lv.0~Lv.7），对旗舰伤害较低"
+                hidden
+              >
+                <span class="lance-btn__icon-wrap" aria-hidden="true">
+                  <img
+                    id="lance-weapon-icon"
+                    class="lance-btn__icon"
+                    src="https://image.evepc.163.com/Type/40631_64.png"
+                    alt=""
+                    width="20"
+                    height="20"
+                    decoding="async"
+                  />
+                </span>
+                <span id="lance-btn-text">电磁长枪 ×0</span>
+              </button>
+
+              <button
+                id="btn-boson"
+                class="boson-btn"
+                type="button"
+                title="玻色力场发生器（反旗舰）：50° 扇形时空波前，重创/秒杀旗舰（Lv.8~Lv.10），对小船伤害极低"
+                hidden
+              >
+                <span class="boson-btn__icon-wrap" aria-hidden="true">
+                  <img
+                    id="boson-weapon-icon"
+                    class="boson-btn__icon"
+                    src="https://image.evepc.163.com/Type/40633_64.png"
+                    alt=""
+                    width="20"
+                    height="20"
+                    decoding="async"
+                  />
+                </span>
+                <span id="boson-btn-text">玻色力场 ×0</span>
+              </button>
+
+              <button
+                id="btn-reaper"
+                class="reaper-btn"
+                type="button"
+                title="收割者末日武器（100° 扇形横扫光束）：从一端扫到另一端，低伤害（90 HP）专清批量小船"
+                hidden
+              >
+                <span class="reaper-btn__icon-wrap" aria-hidden="true">
+                  <img
+                    id="reaper-weapon-icon"
+                    class="reaper-btn__icon"
+                    src="https://image.evepc.163.com/Type/40632_64.png"
+                    alt=""
+                    width="20"
+                    height="20"
+                    decoding="async"
+                  />
+                </span>
+                <span id="reaper-btn-text">收割者 ×0</span>
+              </button>
+            </div>
           </div>
 
           <p id="stage-hint" class="stage-hint">
@@ -225,10 +322,10 @@
           <div class="tactical-notes">
             <h3 class="tactical-notes__title">新伊甸战术须知</h3>
             <ul>
-              <li><strong>三档难度模式</strong>：简单版（Lv.2 起投 + 摇一摇救场）、中等版（Lv.2 起投）、困难版（Lv.1 太空舱起投，原汁原味硬核挑战）。</li>
+              <li><strong>双档难度模式</strong>：简单版（Lv.1 新手船起投 · 引力振荡器初始 5 次/12s 冷却）、中等版（Lv.0 太空舱起投 · 引力振荡器初始 3 次/18s 冷却），合出泰坦均补充 +1 次。</li>
               <li><strong>低结构警报</strong>：堆叠超过红色警戒线持续 2.5 秒将触发爆蛋结算。</li>
-              <li><strong>TiDi 时间膨胀</strong>：在场满 10 艘从 90% 起随舰船增多逐步降至 10%（满 30 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
-              <li><strong>末日超载</strong>：两艘泰坦相撞将引发终极爆炸，获得双倍泰坦估值并清理星域！</li>
+              <li><strong>TiDi 时间膨胀</strong>：在场满 20 艘从 90% 起随舰船增多逐步降至 10%（满 50 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
+              <li><strong>三大泰坦末日与舰船血量</strong>：每合出 1 艘泰坦攒 1 发充能，可任选以泰坦圆心发射<strong>长枪</strong>（直线秒常规船、对旗舰低伤）、<strong>玻色力场</strong>（50° 扇形重创旗舰、对小船低伤）或<strong>收割者</strong>（100° 横扫光束、低伤批量清小船）；受损舰船显示血条，双泰坦相撞还将触发双倍估值终极爆炸！</li>
               <li><strong>自动续盘</strong>：每步自动保存棋盘进度，切回 QQ 或刷新网页后无缝继续。</li>
             </ul>
             <p class="global-plays-note mono" data-titan-global-plays>全服累计已开 — 局</p>
@@ -312,10 +409,10 @@
         <div class="tactical-notes">
           <h3 class="tactical-notes__title">新伊甸战术须知（游戏机制）</h3>
           <ul>
-            <li><strong>三档难度模式</strong>：简单版（Lv.2 起投 + 摇一摇救场）、中等版（Lv.2 起投）、困难版（Lv.1 太空舱起投，原汁原味硬核挑战）。</li>
+              <li><strong>双档难度模式</strong>：简单版（Lv.1 新手船起投 · 引力振荡器初始 5 次/12s 冷却）、中等版（Lv.0 太空舱起投 · 引力振荡器初始 3 次/18s 冷却），合出泰坦均补充 +1 次。</li>
             <li><strong>低结构警报</strong>：堆叠超过红色警戒线持续 2.5 秒将触发爆蛋结算。</li>
-            <li><strong>TiDi 时间膨胀</strong>：在场满 10 艘从 90% 起随舰船增多逐步降至 10%（满 30 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
-            <li><strong>末日超载</strong>：两艘泰坦相撞将引发终极爆炸，获得双倍泰坦估值并清理星域！</li>
+            <li><strong>TiDi 时间膨胀</strong>：在场满 20 艘从 90% 起随舰船增多逐步降至 10%（满 50 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
+            <li><strong>三大泰坦末日与舰船血量</strong>：每合出 1 艘泰坦攒 1 发充能，可任选以泰坦圆心发射<strong>长枪</strong>（直线秒常规船、对旗舰低伤）、<strong>玻色力场</strong>（50° 扇形重创旗舰、对小船低伤）或<strong>收割者</strong>（100° 横扫光束、低伤批量清小船）；受损舰船显示血条，双泰坦相撞还将触发双倍估值终极爆炸！</li>
             <li><strong>自动续盘</strong>：每步自动保存棋盘进度，切回 QQ 或刷新网页后无缝继续。</li>
           </ul>
           <p class="global-plays-note mono" data-titan-global-plays>全服累计已开 — 局</p>
@@ -329,9 +426,12 @@
         <div class="km-header">
           <div class="km-header__top">
             <span class="km-badge mono">KILL REPORT // 击毁报告</span>
-            <span id="km-time" class="km-time mono">YC128.12.25 19:59</span>
+            <div class="km-header__meta">
+              <span id="km-version" class="km-version-pill mono">v2.0</span>
+              <span id="km-time" class="km-time mono">YC128.12.25 19:59</span>
+            </div>
           </div>
-          <h2 id="km-headline" class="km-headline">你的舰队在吉他门口惨遭强暴</h2>
+          <h2 id="km-headline" class="km-headline">你的舰队在吉他门口惨遭强拆</h2>
           <p id="km-location" class="km-location mono">事发星系：吉他 (Jita 0.9) · 4-4 空间站门口</p>
         </div>
 
@@ -345,7 +445,7 @@
           </div>
           <div class="km-hero__info">
             <span class="km-hero__label">最高合成舰船</span>
-            <strong id="km-max-ship" class="km-hero__name">Lv.1 逃生舱（蛋）</strong>
+            <strong id="km-max-ship" class="km-hero__name">Lv.0 逃生舱（蛋）</strong>
             <p id="km-ship-flavor" class="km-hero__flavor"></p>
           </div>
         </div>
@@ -385,6 +485,25 @@
             ↺ 再来一局（激活克隆体）
           </button>
         </div>
+
+        <a
+          id="km-bilibili-link"
+          class="km-bilibili-card"
+          href="https://space.bilibili.com/172859920"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span class="km-bilibili-card__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+              <path d="M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.574 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.996 2.262-1.52 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373z" />
+            </svg>
+          </span>
+          <span class="km-bilibili-card__copy">
+            <strong class="km-bilibili-card__title">关注 B 站作者「EVE曼努尔」</strong>
+            <span class="km-bilibili-card__sub">了解《合成大泰坦》与更多 EVE 小游戏后续开发动态</span>
+          </span>
+          <span class="km-bilibili-card__cta">去关注 ↗</span>
+        </a>
       </div>
     </div>
 
@@ -410,6 +529,23 @@
             返回战报
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- 版本更新日志与怀旧服切换弹窗 -->
+    <div id="version-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="version-modal-title" hidden>
+      <div class="modal-card modal-card--version">
+        <div class="modal-head">
+          <div>
+            <span class="modal-kicker mono">CHANGELOG &amp; LEGACY EDITIONS // 版本历史</span>
+            <h2 id="version-modal-title" class="modal-title">版本更新日志与怀旧版</h2>
+          </div>
+          <button id="version-modal-close" class="icon-close-btn" type="button" aria-label="关闭版本日志">✕</button>
+        </div>
+        <p class="version-modal-intro">
+          点击下方任意版本可随时切换游玩；不同版本的局中自动存档相互独立，结算单与战损图会自动标注当前游玩版本号。
+        </p>
+        <div id="version-list" class="version-list"></div>
       </div>
     </div>
 

@@ -17,14 +17,18 @@ import {
   toggleSyncedTheme,
 } from '@eve-games/shared'
 import {
+  BOSON_WEAPON_CONFIG,
   DIFFICULTY_MODES,
   FACTION_SKINS,
   GAME_CONFIG,
   SHIPS,
   getDifficultyMode,
+  getFactionLanceConfig,
+  getFactionReaperConfig,
   getFactionShipConfig,
   getFactionSkin,
 } from './config/ships.js'
+import { GAME_VERSIONS, getGameVersion } from './config/versions.js'
 import { SoundEngine } from './game/audio.js'
 import { TitanDropEngine } from './game/engine.js'
 import { GameRenderer } from './game/renderer.js'
@@ -35,6 +39,11 @@ import {
   setActiveFactionId,
 } from './game/shipSprites.js'
 import { formatEveTimestamp, formatIsk } from './utils/format.js'
+import {
+  BILIBILI_AUTHOR_UID,
+  isMobileUserAgent,
+  launchBilibiliSpace,
+} from './utils/bilibili.js'
 import { downloadPoster, generateKillmailPoster } from './utils/poster.js'
 import {
   buildChallengeBannerText,
@@ -49,10 +58,12 @@ import {
   loadBestRecord,
   loadDifficultyPreference,
   loadFactionPreference,
+  loadVersionPreference,
   saveAutosaveState,
   saveDifficultyPreference,
   saveFactionPreference,
   saveRunToRecord,
+  saveVersionPreference,
 } from './utils/storage.js'
 
 const $ = (id) => document.getElementById(id)
@@ -62,6 +73,11 @@ const els = {
   challengeBannerText: $('challenge-banner-text'),
   challengeBannerClose: $('challenge-banner-close'),
   mainSiteLink: $('main-site-link'),
+  brandAvatarIcon: $('brand-avatar-icon'),
+  btnVersion: $('btn-version'),
+  versionModal: $('version-modal'),
+  versionModalClose: $('version-modal-close'),
+  versionList: $('version-list'),
   btnGuide: $('btn-guide'),
   btnTheme: $('btn-theme'),
   themeIcon: $('theme-icon'),
@@ -84,8 +100,20 @@ const els = {
   tidiTitle: $('tidi-title'),
   tidiReason: $('tidi-reason'),
   shakeBar: $('shake-bar'),
+  shakeRowGtfo: $('shake-row-gtfo'),
+  shakeRowTitan: $('shake-row-titan'),
   btnShake: $('btn-shake'),
+  shakeWeaponIcon: $('shake-weapon-icon'),
   shakeBtnText: $('shake-btn-text'),
+  btnLance: $('btn-lance'),
+  lanceWeaponIcon: $('lance-weapon-icon'),
+  lanceBtnText: $('lance-btn-text'),
+  btnBoson: $('btn-boson'),
+  bosonWeaponIcon: $('boson-weapon-icon'),
+  bosonBtnText: $('boson-btn-text'),
+  btnReaper: $('btn-reaper'),
+  reaperWeaponIcon: $('reaper-weapon-icon'),
+  reaperBtnText: $('reaper-btn-text'),
   stageHint: $('stage-hint'),
   canvas: /** @type {HTMLCanvasElement} */ ($('game-canvas')),
   desktopEvoList: $('desktop-evolution-list'),
@@ -94,6 +122,7 @@ const els = {
   guideModalClose: $('guide-modal-close'),
   kmModal: $('km-modal'),
   kmCard: document.querySelector('.modal-card--km'),
+  kmVersion: $('km-version'),
   kmTime: $('km-time'),
   kmHeadline: $('km-headline'),
   kmLocation: $('km-location'),
@@ -110,6 +139,7 @@ const els = {
   kmShareTextarea: $('km-share-textarea'),
   btnSavePoster: $('btn-save-poster'),
   btnPlayAgain: $('btn-play-again'),
+  kmBilibiliLink: $('km-bilibili-link'),
   posterModal: $('poster-modal'),
   posterModalClose: $('poster-modal-close'),
   posterPreviewImg: $('poster-preview-img'),
@@ -135,6 +165,7 @@ const renderer = new GameRenderer(els.canvas)
 
 let activeFactionId = setActiveFactionId(loadFactionPreference())
 let activeDifficultyId = loadDifficultyPreference()
+let activeVersionId = loadVersionPreference()
 let incomingChallenge = decodeChallenge(window.location.search)
 let bestRecord = loadBestRecord(activeDifficultyId)
 let lastSummary = null
@@ -145,8 +176,6 @@ let assetRefreshRaf = 0
 let autosaveTimer = null
 let currentRunReported = false
 let currentTheme = 'dark'
-let motionListenerBound = false
-let lastMotionShakeAt = 0
 
 /** 立即将当前局中棋盘进度写入 localStorage（切后台/关页/落船后调用） */
 function persistCurrentRunNow() {
@@ -155,12 +184,12 @@ function persistCurrentRunNow() {
     autosaveTimer = null
   }
   if (engine.isGameOver) {
-    clearAutosaveState(activeDifficultyId)
+    clearAutosaveState(activeDifficultyId, activeVersionId)
     return
   }
   const snapshot = engine.exportSaveState()
   if (snapshot) {
-    saveAutosaveState(snapshot, activeDifficultyId)
+    saveAutosaveState(snapshot, activeDifficultyId, activeVersionId)
   }
 }
 
@@ -174,19 +203,95 @@ function scheduleAutosave(delayMs = 500) {
   }, delayMs)
 }
 
-/** 尝试恢复指定难度的未完成对局 */
-function tryResumeAutosave(difficultyId) {
-  const saved = loadAutosaveState(difficultyId)
+/** 尝试恢复指定版本与难度的未完成对局 */
+function tryResumeAutosave(difficultyId, versionId = activeVersionId) {
+  const saved = loadAutosaveState(difficultyId, versionId)
   if (!saved) return false
-  const ok = engine.importSaveState(saved)
+  const ok = engine.importSaveState({ ...saved, versionId })
   if (!ok) {
-    clearAutosaveState(difficultyId)
+    clearAutosaveState(difficultyId, versionId)
     return false
   }
   currentRunReported = true
   renderEvolutionLists(engine.maxTier)
   syncHud(engine.getSnapshot())
   return true
+}
+
+/** 同步左上角版本号徽章与版本日志弹窗 */
+function syncVersionBadge() {
+  const ver = getGameVersion(activeVersionId)
+  if (els.btnVersion) {
+    els.btnVersion.textContent = ver.isLegacy ? 'v1.0怀旧' : ver.shortTag
+    els.btnVersion.classList.toggle('is-legacy', Boolean(ver.isLegacy))
+    els.btnVersion.title = `当前版本：${ver.title}（点击查看更新日志或切换怀旧版）`
+  }
+}
+
+function renderVersionModal() {
+  if (!els.versionList) return
+  els.versionList.innerHTML = GAME_VERSIONS.map((ver) => {
+    const active = ver.id === activeVersionId
+    return `
+      <article class="version-card${active ? ' is-active' : ''}${ver.isLegacy ? ' is-legacy' : ''}">
+        <div class="version-card__head">
+          <div class="version-card__title-wrap">
+            <h3 class="version-card__title">${ver.title}</h3>
+            <span class="version-card__badge mono">${ver.badgeLabel}</span>
+          </div>
+          <span class="version-card__date mono">${ver.releaseDate}</span>
+        </div>
+        <p class="version-card__summary">${ver.summary}</p>
+        <ul class="version-card__changes">
+          ${ver.highlights.map((item) => `<li>${item}</li>`).join('')}
+        </ul>
+        <div class="version-card__foot">
+          <button
+            type="button"
+            class="version-switch-btn"
+            data-version-id="${ver.id}"
+            ${active ? 'disabled' : ''}
+          >
+            ${active ? '✓ 当前正在游玩' : `切换至 ${ver.tag} 游玩`}
+          </button>
+        </div>
+      </article>
+    `
+  }).join('')
+}
+
+/** 切换游戏版本（支持 v2.0 末日军械版 ⇄ v1.0 怀旧版无缝切换与独立存档恢复） */
+function switchGameVersion(nextVersionId, announce = true) {
+  const ver = getGameVersion(nextVersionId)
+  if (ver.id === activeVersionId && announce) {
+    if (els.versionModal) els.versionModal.hidden = true
+    return
+  }
+
+  persistCurrentRunNow()
+  activeVersionId = saveVersionPreference(ver.id)
+  syncVersionBadge()
+  closeAllModals()
+  lastSummary = null
+  latestPosterDataUrl = ''
+
+  const resumed = tryResumeAutosave(activeDifficultyId, activeVersionId)
+  if (!resumed) {
+    currentRunReported = false
+    engine.setVersion(activeVersionId)
+    renderEvolutionLists(engine.maxTier)
+    syncHud(engine.getSnapshot())
+  }
+
+  if (announce) {
+    sound.playUiClick()
+    showToast(
+      resumed
+        ? `🕰️ 已切换至【${ver.title}】并恢复未完成对局`
+        : `🚀 已切换至【${ver.title}】`,
+      2600
+    )
+  }
 }
 
 function syncThemeButton(theme) {
@@ -282,7 +387,7 @@ function switchDifficultyMode(nextDifficultyId, announce = true) {
   lastSummary = null
   latestPosterDataUrl = ''
 
-  const resumed = tryResumeAutosave(activeDifficultyId)
+  const resumed = tryResumeAutosave(activeDifficultyId, activeVersionId)
   if (!resumed) {
     currentRunReported = false
     engine.setDifficulty(activeDifficultyId)
@@ -412,7 +517,7 @@ function syncMuteButton() {
 /** 同步 HUD 实时数据、TiDi 状态与警戒框样式 */
 function syncHud(snapshot) {
   els.hudScore.textContent = formatIsk(snapshot.score)
-  els.hudBest.textContent = `历史最佳 ${formatIsk(Math.max(bestRecord.bestScore, snapshot.score))}`
+  els.hudBest.textContent = `历史最佳 ${formatIsk(bestRecord.bestScore)}`
   els.hudTitans.textContent = `${snapshot.titanCount} 艘`
   els.hudShipCount.textContent = `在场 ${snapshot.shipCount} 艘`
 
@@ -445,24 +550,110 @@ function syncHud(snapshot) {
   els.stageFrame.classList.toggle('is-warning', snapshot.dangerStatus === 'warning')
   els.stageFrame.classList.toggle('is-breach', snapshot.dangerStatus === 'breach')
 
-  // 简单版专属「摇一摇」操作条同步（中等/困难版自动隐藏）
+  // 底部超级武器双行操作条同步：第 1 行 GTFO 引力传输力场振荡器，第 2 行泰坦三大主动末日武器
   if (els.shakeBar && els.stageHint && els.btnShake && els.shakeBtnText) {
-    const showShake = Boolean(snapshot.allowShake)
-    els.shakeBar.hidden = !showShake
-    els.stageHint.hidden = showShake
-    if (showShake) {
+    const showGtfo = Boolean(snapshot.allowShake)
+    const showLance = Boolean(
+      snapshot.lanceCharges > 0 || snapshot.isLanceAiming || snapshot.lanceActive
+    )
+    const showBar = showGtfo || showLance
+    els.shakeBar.hidden = !showBar
+    els.stageHint.hidden = showBar
+
+    const hideGtfoRow = !showGtfo || Boolean(snapshot.isLanceAiming)
+    if (els.shakeRowGtfo) els.shakeRowGtfo.hidden = hideGtfoRow
+    els.btnShake.hidden = hideGtfoRow
+    if (showGtfo && !snapshot.isLanceAiming) {
       const cdSec = Math.ceil((snapshot.shakeCooldownMs || 0) / 1000)
-      if (cdSec > 0) {
-        els.shakeBtnText.textContent = `摇一摇充能 ${cdSec}s`
+      const charges = snapshot.shakeCharges ?? 0
+      if (charges <= 0) {
+        els.shakeBtnText.textContent = '引力振荡器 · 已耗尽（合泰坦 +1）'
+        els.btnShake.disabled = true
+      } else if (cdSec > 0) {
+        els.shakeBtnText.textContent = `引力振荡器 · 充能 ${cdSec}s（剩 ${charges} 次）`
         els.btnShake.disabled = true
       } else if (snapshot.shipCount === 0 || snapshot.isGameOver) {
-        els.shakeBtnText.textContent = '摇一摇 · 先投放舰船'
+        els.shakeBtnText.textContent = `末日武器 · 请先投放舰船（×${charges}）`
+        els.btnShake.disabled = true
+      } else if (snapshot.subcapCount === 0) {
+        els.shakeBtnText.textContent = `末日武器 · 仅剩旗舰（×${charges}）`
         els.btnShake.disabled = true
       } else {
-        els.shakeBtnText.textContent = '摇一摇 · 晃动星域'
+        els.shakeBtnText.textContent = `末日武器 · 引力传输力场振荡器 ×${charges}`
         els.btnShake.disabled = false
       }
     }
+
+    if (els.shakeRowTitan) els.shakeRowTitan.hidden = !showLance
+    const aimingLance = Boolean(snapshot.isLanceAiming && snapshot.lanceAimWeapon === 'lance')
+    const aimingBoson = Boolean(snapshot.isLanceAiming && snapshot.lanceAimWeapon === 'boson')
+    const aimingReaper = Boolean(snapshot.isLanceAiming && snapshot.lanceAimWeapon === 'reaper')
+
+    if (els.btnLance && els.lanceBtnText) {
+      els.btnLance.hidden = !showLance || aimingBoson || aimingReaper
+      if (showLance && !aimingBoson && !aimingReaper) {
+        const lanceCfg = getFactionLanceConfig(activeFactionId)
+        els.btnLance.style.setProperty('--lance-primary', lanceCfg.primary)
+        els.btnLance.style.setProperty('--lance-outer', lanceCfg.outer)
+        els.btnLance.classList.toggle('is-aiming', aimingLance)
+        if (snapshot.lanceActive && snapshot.activeWeaponType === 'lance') {
+          els.lanceBtnText.textContent = `${lanceCfg.shortName} · 齐射中！`
+          els.btnLance.disabled = true
+        } else if (snapshot.lanceActive) {
+          els.lanceBtnText.textContent = `${lanceCfg.shortName} ×${snapshot.lanceCharges}`
+          els.btnLance.disabled = true
+        } else if (aimingLance) {
+          els.lanceBtnText.textContent = `🎯 拖动/点击发射${lanceCfg.shortName}（反小船·点此取消）`
+          els.btnLance.disabled = false
+        } else {
+          els.lanceBtnText.textContent = `${lanceCfg.shortName} ×${snapshot.lanceCharges}`
+          els.btnLance.disabled = !snapshot.hasTitanOnBoard
+        }
+      }
+    }
+
+    if (els.btnBoson && els.bosonBtnText) {
+      els.btnBoson.hidden = !showLance || aimingLance || aimingReaper
+      if (showLance && !aimingLance && !aimingReaper) {
+        els.btnBoson.classList.toggle('is-aiming', aimingBoson)
+        if (snapshot.lanceActive && snapshot.activeWeaponType === 'boson') {
+          els.bosonBtnText.textContent = `${BOSON_WEAPON_CONFIG.shortName} · 释放中！`
+          els.btnBoson.disabled = true
+        } else if (snapshot.lanceActive) {
+          els.bosonBtnText.textContent = `${BOSON_WEAPON_CONFIG.shortName} ×${snapshot.lanceCharges}`
+          els.btnBoson.disabled = true
+        } else if (aimingBoson) {
+          els.bosonBtnText.textContent = `🎯 拖动/点击发射玻色力场（反旗舰·点此取消）`
+          els.btnBoson.disabled = false
+        } else {
+          els.bosonBtnText.textContent = `${BOSON_WEAPON_CONFIG.shortName} ×${snapshot.lanceCharges}`
+          els.btnBoson.disabled = !snapshot.hasTitanOnBoard
+        }
+      }
+    }
+
+    if (els.btnReaper && els.reaperBtnText) {
+      els.btnReaper.hidden = !showLance || aimingLance || aimingBoson
+      if (showLance && !aimingLance && !aimingBoson) {
+        const reaperCfg = getFactionReaperConfig(activeFactionId)
+        els.btnReaper.classList.toggle('is-aiming', aimingReaper)
+        if (snapshot.lanceActive && snapshot.activeWeaponType === 'reaper') {
+          els.reaperBtnText.textContent = '收割者 · 横扫中！'
+          els.btnReaper.disabled = true
+        } else if (snapshot.lanceActive) {
+          els.reaperBtnText.textContent = `${reaperCfg.shortName} ×${snapshot.lanceCharges}`
+          els.btnReaper.disabled = true
+        } else if (aimingReaper) {
+          els.reaperBtnText.textContent = `🎯 拖动/点击释放${reaperCfg.shortName}（100°清小船·点此取消）`
+          els.btnReaper.disabled = false
+        } else {
+          els.reaperBtnText.textContent = `${reaperCfg.shortName} ×${snapshot.lanceCharges}`
+          els.btnReaper.disabled = !snapshot.hasTitanOnBoard
+        }
+      }
+    }
+
+
   }
 
   highlightUnlockedTiers(snapshot.maxTier)
@@ -481,21 +672,27 @@ function openKillmailModal(summary) {
     activeDifficultyId
   )
   bestRecord = record
+  els.hudBest.textContent = `历史最佳 ${formatIsk(record.bestScore)}`
 
   const highestShip = getFactionShipConfig(summary.maxTier, activeFactionId)
   const diffMode = getDifficultyMode(summary.difficultyId || activeDifficultyId)
+  const verCfg = getGameVersion(summary.versionId || activeVersionId)
   const hasTitan = summary.titanCount > 0
 
   els.kmCard?.classList.toggle('has-titan', hasTitan)
+  if (els.kmVersion) {
+    els.kmVersion.textContent = verCfg.tag
+    els.kmVersion.classList.toggle('is-legacy', Boolean(verCfg.isLegacy))
+  }
   els.kmTime.textContent = formatEveTimestamp()
   els.kmHeadline.textContent =
     summary.titanCount >= 2
-      ? '你的泰坦旗舰编队在吉他门口惨遭强暴'
+      ? '你的泰坦旗舰编队在吉他门口惨遭强拆'
       : summary.titanCount === 1
-        ? `你的${highestShip.hullName}泰坦在吉他门口惨遭强暴`
-        : '你的舰队在吉他门口惨遭强暴'
+        ? `你的${highestShip.hullName}泰坦在吉他门口惨遭强拆`
+        : '你的舰队在吉他门口惨遭强拆'
   if (els.kmLocation) {
-    els.kmLocation.textContent = `事发星系：吉他 (Jita 0.9) · 4-4 空间站门口 · ${diffMode.name}`
+    els.kmLocation.textContent = `事发星系：吉他 (Jita 0.9) · ${diffMode.name} · ${verCfg.tag}`
   }
 
   els.kmShipImg.src = renderShipIconDataUrl(summary.maxTier, 120, activeFactionId)
@@ -522,6 +719,7 @@ function closeAllModals() {
   els.kmModal.hidden = true
   els.posterModal.hidden = true
   els.guideModal.hidden = true
+  if (els.versionModal) els.versionModal.hidden = true
   if (els.infoModal) els.infoModal.hidden = true
 }
 
@@ -584,6 +782,7 @@ function openFooterInfoModal(kind) {
 /** 创建核心游戏引擎 */
 const engine = new TitanDropEngine({
   difficultyId: activeDifficultyId,
+  versionId: activeVersionId,
   onStateChange: (snapshot) => {
     syncHud(snapshot)
   },
@@ -606,26 +805,67 @@ const engine = new TitanDropEngine({
     }
     scheduleAutosave(350)
   },
-  onTitanForged: ({ titanCount }) => {
+  onTitanForged: ({ titanCount, lanceCharges, shakeCharges }) => {
     sound.playTitanFanfare()
     els.titanStatCard.classList.remove('is-celebrating')
     void els.titanStatCard.offsetWidth
     els.titanStatCard.classList.add('is-celebrating')
     scheduleAutosave(300)
-    showToast(`👑 恭喜！已成功手搓第 ${titanCount} 艘泰坦！`, 3000)
+    const verCfg = getGameVersion(activeVersionId)
+    showToast(
+      verCfg.features.enableTitanWeapons
+        ? `👑 合出第 ${titanCount} 艘泰坦！末日充能 ×${lanceCharges}，引力振荡 ×${shakeCharges}`
+        : `👑 恭喜！已成功手搓第 ${titanCount} 艘泰坦！`,
+      3400
+    )
+  },
+  onLanceCharge: ({ weaponType, factionId }) => {
+    sound.playDoomsdayCharge(weaponType === 'reaper' ? 0.5 : 0.6, weaponType === 'boson' ? 1.2 : 1.1)
+    const name =
+      weaponType === 'boson'
+        ? BOSON_WEAPON_CONFIG.name
+        : weaponType === 'reaper'
+          ? getFactionReaperConfig(factionId).name
+          : getFactionLanceConfig(factionId).name
+    showToast(`⚡ ${name} 正在以泰坦圆心聚能！`, 1400)
+  },
+  onLanceFire: ({ weaponType, factionId, hitCount, damagedCount, scoreGain }) => {
+    sound.playDoomsdayExplosion()
+    scheduleAutosave(400)
+    const name =
+      weaponType === 'boson'
+        ? BOSON_WEAPON_CONFIG.name
+        : weaponType === 'reaper'
+          ? getFactionReaperConfig(factionId).name
+          : getFactionLanceConfig(factionId).name
+    if (weaponType === 'reaper') {
+      showToast(`🌪️ ${name} 正在 100° 扇形横扫清场！`, 2200)
+    } else if (hitCount > 0) {
+      showToast(`🔥 ${name} 击毁 ${hitCount} 艘舰船！+${formatIsk(scoreGain)}`, 2800)
+    } else if (damagedCount > 0) {
+      showToast(`⚡ ${name} 命中重创 ${damagedCount} 艘舰船！`, 2400)
+    } else {
+      showToast(`🔥 ${name} 撕裂星域！`, 2200)
+    }
   },
   onDoomsday: ({ scoreDelta }) => {
     sound.playDoomsdayExplosion()
     scheduleAutosave(300)
     showToast(`💥 双泰坦末日武器超载！+${formatIsk(scoreDelta)}`, 3200)
   },
-  onShake: () => {
+  onShake: ({ movedCount = 0, immuneCapitalCount = 0 } = {}) => {
     sound.playGravityShake()
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate([35, 25, 55])
       } catch {}
     }
+    showToast(
+      immuneCapitalCount > 0
+        ? `⚡ 虫洞随机传输 ${movedCount} 艘常规舰船（${immuneCapitalCount} 艘旗舰质量过大免疫）`
+        : `⚡ 末日武器 · 引力传输力场振荡器已激活（传输 ${movedCount} 艘常规船）`,
+      2200
+    )
     scheduleAutosave(650)
   },
   onDangerTick: ({ status, progress }) => {
@@ -640,7 +880,7 @@ const engine = new TitanDropEngine({
       clearTimeout(autosaveTimer)
       autosaveTimer = null
     }
-    clearAutosaveState(activeDifficultyId)
+    clearAutosaveState(activeDifficultyId, activeVersionId)
     sound.playGameOver()
     openKillmailModal(summary)
   },
@@ -662,12 +902,27 @@ function bindCanvasPointerControls() {
     } catch {
       // 部分移动端 WebView 可能不支持 capture，安全忽略
     }
+
+    if (engine.isLanceAiming) {
+      const pt = renderer.clientToWorld(e.clientX, e.clientY)
+      engine.setLanceAimTarget(pt.x, pt.y)
+      return
+    }
+
     engine.setAiming(true)
     engine.setAimX(renderer.clientXToWorldX(e.clientX))
   })
 
   canvas.addEventListener('pointermove', (e) => {
     if (engine.isGameOver) return
+    if (engine.isLanceAiming) {
+      if (e.pointerType === 'mouse' || activePointerId === e.pointerId) {
+        if (e.pointerType !== 'mouse') e.preventDefault()
+        const pt = renderer.clientToWorld(e.clientX, e.clientY)
+        engine.setLanceAimTarget(pt.x, pt.y)
+      }
+      return
+    }
     if (e.pointerType === 'mouse') {
       engine.setAimX(renderer.clientXToWorldX(e.clientX))
       return
@@ -688,6 +943,14 @@ function bindCanvasPointerControls() {
     } catch {
       // ignore
     }
+    if (engine.isLanceAiming) {
+      if (shouldDrop && !engine.isGameOver) {
+        const pt = renderer.clientToWorld(e.clientX, e.clientY)
+        engine.setLanceAimTarget(pt.x, pt.y)
+        engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)
+      }
+      return
+    }
     const worldX = renderer.clientXToWorldX(e.clientX)
     engine.setAiming(false)
     if (shouldDrop && !engine.isGameOver) {
@@ -700,6 +963,15 @@ function bindCanvasPointerControls() {
 
   // 键盘无障碍辅助操作（左右方向键 / A D 微调瞄准，空格/回车投放）
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && engine.isLanceAiming) {
+      engine.toggleLanceAiming(false)
+      showToast('已取消长枪末日武器瞄准', 1300)
+      return
+    }
+    if (e.key === 'Escape' && els.versionModal && !els.versionModal.hidden) {
+      els.versionModal.hidden = true
+      return
+    }
     if (e.key === 'Escape' && els.infoModal && !els.infoModal.hidden) {
       els.infoModal.hidden = true
       return
@@ -708,6 +980,7 @@ function bindCanvasPointerControls() {
       engine.isGameOver ||
       !els.guideModal.hidden ||
       !els.posterModal.hidden ||
+      (els.versionModal && !els.versionModal.hidden) ||
       (els.infoModal && !els.infoModal.hidden)
     ) {
       return
@@ -726,63 +999,31 @@ function bindCanvasPointerControls() {
       if (document.activeElement && document.activeElement.tagName === 'BUTTON') return
       e.preventDefault()
       sound.unlock()
-      engine.dropCurrentShip()
+      if (engine.isLanceAiming) {
+        engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)
+      } else {
+        engine.dropCurrentShip()
+      }
     }
   })
 }
 
-/** 触发简单版「摇一摇」引力震荡 */
+/** 触发简单版专属「末日武器 · 引力传输力场振荡器」 */
 function performGravityShake() {
   const ok = engine.triggerShake()
   if (!ok) {
     const snap = engine.getSnapshot()
-    if (snap.allowShake && snap.shakeCooldownMs > 0) {
+    if (snap.allowShake && snap.shakeCharges <= 0) {
+      showToast('⚡ 引力传输力场振荡器次数已耗尽，合出泰坦可补充 +1 次！', 2000)
+    } else if (snap.allowShake && snap.shakeCooldownMs > 0) {
       const sec = Math.ceil(snap.shakeCooldownMs / 1000)
-      showToast(`📳 引力震荡充能中，还需 ${sec} 秒`, 1400)
+      showToast(`⚡ 引力传输力场振荡器充能中，还需 ${sec} 秒`, 1400)
+    } else if (snap.allowShake && snap.shipCount > 0 && snap.subcapCount === 0) {
+      showToast('⚓ 质量过大：引力传输力场振荡器无法传输旗舰！', 2000)
     }
     return false
   }
-  showToast('📳 引力波已释放！星域舰船震荡重组中', 1600)
   return true
-}
-
-/** 绑定手机物理摇晃（DeviceMotionEvent）监听，仅在简单版激活 */
-function ensureMotionShakeListener() {
-  if (motionListenerBound || typeof window === 'undefined' || !('DeviceMotionEvent' in window)) {
-    return
-  }
-  motionListenerBound = true
-  let lastX = null
-  let lastY = null
-  let lastZ = null
-
-  window.addEventListener('devicemotion', (ev) => {
-    if (
-      activeDifficultyId !== 'easy' ||
-      engine.isGameOver ||
-      !els.kmModal.hidden ||
-      !els.guideModal.hidden ||
-      !els.posterModal.hidden ||
-      (els.infoModal && !els.infoModal.hidden)
-    ) {
-      return
-    }
-    const acc = ev.accelerationIncludingGravity || ev.acceleration
-    if (!acc || acc.x == null || acc.y == null || acc.z == null) return
-
-    if (lastX !== null) {
-      const delta = Math.abs(acc.x - lastX) + Math.abs(acc.y - lastY) + Math.abs(acc.z - lastZ)
-      const now = Date.now()
-      if (delta > 26 && now - lastMotionShakeAt > 1200) {
-        lastMotionShakeAt = now
-        sound.unlock()
-        performGravityShake()
-      }
-    }
-    lastX = acc.x
-    lastY = acc.y
-    lastZ = acc.z
-  })
 }
 
 /** 绑定顶部按钮与弹窗交互 */
@@ -824,7 +1065,7 @@ function bindUiEvents() {
       clearTimeout(autosaveTimer)
       autosaveTimer = null
     }
-    clearAutosaveState(activeDifficultyId)
+    clearAutosaveState(activeDifficultyId, activeVersionId)
     closeAllModals()
     lastSummary = null
     latestPosterDataUrl = ''
@@ -836,33 +1077,143 @@ function bindUiEvents() {
   els.btnRestart.addEventListener('click', restartGame)
   els.btnPlayAgain.addEventListener('click', restartGame)
 
-  // 简单版「摇一摇」按钮（同时在 iOS 13+ 首次手势时请求摇晃传感器权限）
-  els.btnShake?.addEventListener('click', async () => {
-    sound.unlock()
-    if (
-      typeof DeviceMotionEvent !== 'undefined' &&
-      typeof DeviceMotionEvent.requestPermission === 'function' &&
-      !motionListenerBound
-    ) {
-      try {
-        const perm = await DeviceMotionEvent.requestPermission()
-        if (perm === 'granted') ensureMotionShakeListener()
-      } catch {
-        // 拒绝传感器权限时仍可正常点击按钮使用摇一摇
+  // 左上角神使级泰坦品牌图标（TypeID 11567）国服 ⇄ 欧服双图床回退
+  if (els.brandAvatarIcon) {
+    const avatarUrls = [
+      'https://image.evepc.163.com/Render/11567_256.png',
+      'https://images.evetech.net/types/11567/render?size=256',
+      'https://image.evepc.163.com/Type/11567_64.png',
+    ]
+    let avatarIdx = 0
+    els.brandAvatarIcon.addEventListener('error', () => {
+      avatarIdx += 1
+      if (avatarIdx < avatarUrls.length) {
+        els.brandAvatarIcon.src = avatarUrls[avatarIdx]
       }
-    } else {
-      ensureMotionShakeListener()
+    })
+  }
+
+  // 末日武器官方图标（TypeID 40634 引力传输力场振荡器）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
+  if (els.shakeWeaponIcon) {
+    const weaponIconUrls = [
+      'https://image.evepc.163.com/Type/40634_64.png',
+      'https://images.evetech.net/types/40634/icon?size=64',
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23052e2b' stroke='%2334d399' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%2338bdf8' stroke-width='1.5' stroke-dasharray='3 2'/%3E%3Cpath d='M16 4v7M16 21v7M4 16h7M21 16h7' stroke='%23fde047' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23fef08a'/%3E%3C/svg%3E",
+    ]
+    let iconIdx = 0
+    els.shakeWeaponIcon.addEventListener('error', () => {
+      iconIdx += 1
+      if (iconIdx < weaponIconUrls.length) {
+        els.shakeWeaponIcon.src = weaponIconUrls[iconIdx]
+      }
+    })
+  }
+
+  // 长枪末日武器官方图标（TypeID 40631 “神圣命运”电磁长枪）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
+  if (els.lanceWeaponIcon) {
+    const lanceIconUrls = [
+      'https://image.evepc.163.com/Type/40631_64.png',
+      'https://images.evetech.net/types/40631/icon?size=64',
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23291404' stroke='%23facc15' stroke-width='2'/%3E%3Cpath d='M5 27L27 5' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='21' r='4.5' fill='%23facc15'/%3E%3C/svg%3E",
+    ]
+    let lanceIconIdx = 0
+    els.lanceWeaponIcon.addEventListener('error', () => {
+      lanceIconIdx += 1
+      if (lanceIconIdx < lanceIconUrls.length) {
+        els.lanceWeaponIcon.src = lanceIconUrls[lanceIconIdx]
+      }
+    })
+  }
+
+  // 玻色力场发生器官方图标（TypeID 40633）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
+  if (els.bosonWeaponIcon) {
+    const bosonIconUrls = [
+      'https://image.evepc.163.com/Type/40633_64.png',
+      'https://images.evetech.net/types/40633/icon?size=64',
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230b1b3a' stroke='%2338bdf8' stroke-width='2'/%3E%3Cpath d='M8 24 L24 8 M8 24 L26 15 M8 24 L15 6' stroke='%237dd3fc' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='24' r='3' fill='%23ffffff'/%3E%3C/svg%3E",
+    ]
+    let bosonIconIdx = 0
+    els.bosonWeaponIcon.addEventListener('error', () => {
+      bosonIconIdx += 1
+      if (bosonIconIdx < bosonIconUrls.length) {
+        els.bosonWeaponIcon.src = bosonIconUrls[bosonIconIdx]
+      }
+    })
+  }
+
+  // 泰坦长枪末日武器按钮（反小船专精）
+  els.btnLance?.addEventListener('click', () => {
+    sound.unlock()
+    sound.playUiClick()
+    if (engine.isLanceAiming && engine.lanceAimWeapon === 'lance') {
+      engine.toggleLanceAiming(false)
+      showToast('已取消末日武器瞄准', 1300)
+      return
     }
-    performGravityShake()
+    const entered = engine.toggleLanceAiming(true, 'lance')
+    if (entered) {
+      const lanceCfg = getFactionLanceConfig(activeFactionId)
+      showToast(`🎯 请拖动/点击方向发射${lanceCfg.name}（秒杀常规小船 · 对旗舰低伤）`, 2600)
+    } else {
+      showToast('需场上存在泰坦且拥有末日充能才能发射', 1800)
+    }
   })
 
-  // 非 iOS 权限门禁设备直接挂载摇晃监听
-  if (
-    typeof DeviceMotionEvent !== 'undefined' &&
-    typeof DeviceMotionEvent.requestPermission !== 'function'
-  ) {
-    ensureMotionShakeListener()
+  // 玻色力场发生器按钮（反旗舰专精）
+  els.btnBoson?.addEventListener('click', () => {
+    sound.unlock()
+    sound.playUiClick()
+    if (engine.isLanceAiming && engine.lanceAimWeapon === 'boson') {
+      engine.toggleLanceAiming(false)
+      showToast('已取消末日武器瞄准', 1300)
+      return
+    }
+    const entered = engine.toggleLanceAiming(true, 'boson')
+    if (entered) {
+      showToast('🎯 请拖动/点击方向释放玻色力场（50° 扇形重创旗舰 · 对小船低伤）', 2600)
+    } else {
+      showToast('需场上存在泰坦且拥有末日充能才能发射', 1800)
+    }
+  })
+
+  // 扫射末日官方图标（TypeID 40632）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
+  if (els.reaperWeaponIcon) {
+    const reaperIconUrls = [
+      'https://image.evepc.163.com/Type/40632_64.png',
+      'https://images.evetech.net/types/40632/icon?size=64',
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%232e1065' stroke='%23c084fc' stroke-width='2'/%3E%3Cpath d='M16 24 L6 8 A18 18 0 0 1 26 8 Z' fill='%23c084fc' fill-opacity='0.35' stroke='%23f5d0fe' stroke-width='1.5'/%3E%3C/svg%3E",
+    ]
+    let reaperIconIdx = 0
+    els.reaperWeaponIcon.addEventListener('error', () => {
+      reaperIconIdx += 1
+      if (reaperIconIdx < reaperIconUrls.length) {
+        els.reaperWeaponIcon.src = reaperIconUrls[reaperIconIdx]
+      }
+    })
   }
+
+  // 扫射末日按钮（100° 扇形横扫清小船）
+  els.btnReaper?.addEventListener('click', () => {
+    sound.unlock()
+    sound.playUiClick()
+    if (engine.isLanceAiming && engine.lanceAimWeapon === 'reaper') {
+      engine.toggleLanceAiming(false)
+      showToast('已取消末日武器瞄准', 1300)
+      return
+    }
+    const entered = engine.toggleLanceAiming(true, 'reaper')
+    if (entered) {
+      const reaperCfg = getFactionReaperConfig(activeFactionId)
+      showToast(`🎯 请拖动/点击方向释放${reaperCfg.name}（100° 横扫批量清小船）`, 2600)
+    } else {
+      showToast('需场上存在泰坦且拥有末日充能才能发射', 1800)
+    }
+  })
+
+  els.btnShake?.addEventListener('click', () => {
+    sound.unlock()
+    performGravityShake()
+  })
 
   // 顶部难度模式切换（简单版 / 中等版）
   els.difficultySwitcher?.addEventListener('click', (e) => {
@@ -883,6 +1234,29 @@ function bindUiEvents() {
     if (nextFaction) {
       sound.unlock()
       switchFactionSkin(nextFaction, true)
+    }
+  })
+
+  // 左上角版本号按钮：打开更新日志与怀旧版切换弹窗
+  els.btnVersion?.addEventListener('click', () => {
+    sound.playUiClick()
+    renderVersionModal()
+    if (els.versionModal) els.versionModal.hidden = false
+  })
+  els.versionModalClose?.addEventListener('click', () => {
+    sound.playUiClick()
+    if (els.versionModal) els.versionModal.hidden = true
+  })
+  els.versionModal?.addEventListener('click', (e) => {
+    if (e.target === els.versionModal) els.versionModal.hidden = true
+  })
+  els.versionList?.addEventListener('click', (e) => {
+    const btn = /** @type {HTMLElement | null} */ (e.target)?.closest?.('.version-switch-btn')
+    if (!btn || btn.hasAttribute('disabled')) return
+    const nextVer = btn.getAttribute('data-version-id')
+    if (nextVer) {
+      sound.unlock()
+      switchGameVersion(nextVer, true)
     }
   })
 
@@ -963,6 +1337,15 @@ function bindUiEvents() {
     if (e.target === els.posterModal) closePosterModal()
   })
 
+  // 结算弹窗「关注 B 站作者」卡片：手机端优先直唤哔哩哔哩 App，未安装/被拦截时自动回退网页版
+  els.kmBilibiliLink?.addEventListener('click', (e) => {
+    sound.playUiClick()
+    if (!isMobileUserAgent()) return
+    e.preventDefault()
+    showToast('📺 正在唤起哔哩哔哩 App…', 2000)
+    launchBilibiliSpace(BILIBILI_AUTHOR_UID)
+  })
+
   // 站群标准页脚链接与弹窗绑定
   if (els.footerGithub) els.footerGithub.href = SITE_COMPLIANCE.githubRepoUrl
   if (els.footerCopyright) els.footerCopyright.textContent = SITE_COMPLIANCE.copyrightText
@@ -1015,6 +1398,7 @@ function bindUiEvents() {
 renderDifficultySwitcher()
 renderFactionSwitcher()
 renderEvolutionLists(engine.maxTier)
+syncVersionBadge()
 syncMuteButton()
 syncHud(engine.getSnapshot())
 bindCanvasPointerControls()
@@ -1022,10 +1406,11 @@ bindUiEvents()
 subscribeThemeSync(syncThemeButton, 'dark')
 
 // 启动时自动检测并恢复上次未完成的对局
-if (tryResumeAutosave(activeDifficultyId)) {
+if (tryResumeAutosave(activeDifficultyId, activeVersionId)) {
   const mode = getDifficultyMode(activeDifficultyId)
+  const ver = getGameVersion(activeVersionId)
   showToast(
-    `💾 已恢复【${mode.name}】未完成对局（${formatIsk(engine.score)}），点「重开」可开新局`,
+    `💾 已恢复【${ver.tag} · ${mode.name}】未完成对局（${formatIsk(engine.score)}），点「重开」可开新局`,
     3200
   )
 }
@@ -1053,7 +1438,9 @@ if (typeof window !== 'undefined') {
     sound,
     getActiveFactionId,
     getActiveDifficultyId: () => activeDifficultyId,
+    getActiveVersionId: () => activeVersionId,
     switchDifficultyMode,
+    switchGameVersion,
     switchFactionSkin,
     persistCurrentRunNow,
     getSnapshot: () => engine.getSnapshot(),
