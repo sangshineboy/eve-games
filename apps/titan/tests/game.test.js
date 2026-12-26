@@ -15,6 +15,7 @@ import {
 } from '../src/config/ships.js'
 import { CURRENT_VERSION_ID, GAME_VERSIONS, getGameVersion } from '../src/config/versions.js'
 import { SoundEngine } from '../src/game/audio.js'
+import { GameRenderer } from '../src/game/renderer.js'
 import { TitanDropEngine } from '../src/game/engine.js'
 import {
   BILIBILI_AUTHOR_UID,
@@ -1464,4 +1465,28 @@ it('产能跃升缩放静止舰船后唤醒不会恢复旧惯量', () => {
   game.step(50)
   expect(body.inertia).toBe(scaled)
   expect(body.plugin.restInertia).toBeUndefined()
+})
+
+it('满编战报截帧保留真实船位并跳过烟花、冲击波，不清空实况特效', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  game.spawnShipBody(TITAN_TIER, 210, 500)
+  game.titanCount = 256
+  game.triggerGameOver()
+  for (let i = 0; i < 6; i++) game.step(50)
+  const particles = game.particles.length
+  const waves = game.shockwaves.length
+  expect(particles).toBeGreaterThan(0)
+  expect(waves).toBeGreaterThan(0)
+
+  const renderer = Object.assign(Object.create(GameRenderer.prototype), {
+    ctx: { save: vi.fn(), setTransform: vi.fn(), restore: vi.fn() },
+    _dilatedMs: 0, dpr: 1,
+    _drawBackdrop: vi.fn(), _drawDangerLine: vi.fn(), _drawShips: vi.fn(), _drawEffects: vi.fn(),
+  })
+  renderer.render(game, 300, { cleanSnapshot: true })
+  expect(renderer._drawShips).toHaveBeenCalledWith(renderer.ctx, game, expect.any(Number), true)
+  expect(renderer._drawEffects).not.toHaveBeenCalled()
+  expect(game.particles).toHaveLength(particles)
+  expect(game.shockwaves).toHaveLength(waves)
+  expect(renderer.ctx.restore).toHaveBeenCalledOnce()
 })

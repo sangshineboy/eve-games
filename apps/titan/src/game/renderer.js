@@ -125,24 +125,21 @@ export class GameRenderer {
     this._drawDangerLine(ctx, W, engine, this._dilatedMs)
     if (!cleanSnapshot) {
       this._drawTitanGravityTether(ctx, engine, nowMs)
-    }
-    if (!cleanSnapshot) {
       if (engine.isLanceAiming) {
         this._drawLanceAimCorridor(ctx, engine, nowMs)
       } else if (!engine.carrierAim) {
         this._drawAimGuide(ctx, engine, nowMs)
       }
     }
-    this._drawShips(ctx, engine, this._dilatedMs)
-    if (!cleanSnapshot && engine.isLanceAiming) {
-      this._drawLanceOriginBadges(ctx, engine, nowMs)
+    this._drawShips(ctx, engine, this._dilatedMs, cleanSnapshot)
+    // 归档和手动下载都只截取场地与真实船位，不消费或清空实况特效。
+    if (!cleanSnapshot) {
+      if (engine.isLanceAiming) this._drawLanceOriginBadges(ctx, engine, nowMs)
+      if (engine.activeLance) this._drawActiveLance(ctx, engine, nowMs)
+      drawSingleDoomsday(ctx, engine, getActiveFactionId(), nowMs)
+      this._drawEffects(ctx, W, H, engine)
+      drawCarrier(ctx, engine, nowMs)
     }
-    if (engine.activeLance) {
-      this._drawActiveLance(ctx, engine, nowMs)
-    }
-    drawSingleDoomsday(ctx, engine, getActiveFactionId(), nowMs)
-    this._drawEffects(ctx, W, H, engine, cleanSnapshot)
-    drawCarrier(ctx, engine, nowMs)
 
     ctx.restore()
   }
@@ -390,11 +387,11 @@ export class GameRenderer {
     ctx.restore()
   }
 
-  _drawShips(ctx, engine, nowMs) {
+  _drawShips(ctx, engine, nowMs, cleanSnapshot = false) {
     const titanPulse = 0.5 + 0.5 * Math.sin(nowMs * 0.006)
 
     const factionId = getActiveFactionId()
-    const hideHole = Boolean(engine.blackHole?.hidden || engine.carrierAim || engine.isLanceAiming)
+    const hideHole = cleanSnapshot || Boolean(engine.blackHole?.hidden || engine.carrierAim || engine.isLanceAiming)
     const hole = hideHole ? null : engine.blackHole
     if (hole && hole.life < hole.maxLife * 0.52) {
       for (const ship of hole.arrivals) {
@@ -424,7 +421,7 @@ export class GameRenderer {
       // 合成弹入弹性动画（180ms）
       const age = engine.elapsedMs - (body.plugin.createdAtMs || 0)
       let popScale = 1
-      if (body.plugin.isFromMerge && age < 180) {
+      if (!cleanSnapshot && body.plugin.isFromMerge && age < 180) {
         const t = age / 180
         popScale = t < 0.65 ? 0.66 + (t / 0.65) * 0.42 : 1.08 - ((t - 0.65) / 0.35) * 0.08
       }
@@ -1212,7 +1209,7 @@ export class GameRenderer {
     ctx.restore()
   }
 
-  _drawEffects(ctx, W, H, engine, cleanSnapshot = false) {
+  _drawEffects(ctx, W, H, engine) {
     // 0. 末日武器虫洞传输轨迹（起止虫洞连线与出入口光点）
     if (!engine.blackHole && engine.wormholeBeams && engine.wormholeBeams.length > 0) {
       for (const b of engine.wormholeBeams) {
@@ -1342,7 +1339,7 @@ export class GameRenderer {
     }
 
     // 5. 全屏金色闪光 / 爆蛋红闪（战损图截帧时关闭全屏遮罩，保留清晰终局舰队布局）
-    if (!cleanSnapshot && engine.flashAlpha > 0.01) {
+    if (engine.flashAlpha > 0.01) {
       ctx.save()
       ctx.globalAlpha = engine.flashAlpha
       ctx.fillStyle = engine.flashColor

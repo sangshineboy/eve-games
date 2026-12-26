@@ -736,6 +736,17 @@ function syncHud(snapshot) {
 
 let kmDismissGuardTimer = null
 let victoryModalTimer = null
+let restartConfirmTimer = null
+const RESTART_PROMPT = '⚠️ 再次点击右上角重开按钮，确认清空当前对局'
+let restartConfirmation = null
+
+function resetRestartConfirm() {
+  if (restartConfirmTimer !== null) clearTimeout(restartConfirmTimer)
+  restartConfirmTimer = null
+  if (restartConfirmation && els.toast?.textContent === RESTART_PROMPT) hideToast()
+  restartConfirmation = null
+  els.btnRestart?.classList.remove('is-confirm-restart')
+}
 
 function clearVictoryModalTimer() {
   if (victoryModalTimer) {
@@ -754,53 +765,46 @@ function clearKmDismissGuard() {
   if (els.btnPlayAgain) els.btnPlayAgain.disabled = false
 }
 
-/** 打开高仿 EVE Killmail 战损单结算弹窗 */
-function openKillmailModal(summary) {
+/** 终局立即保存，烟花期间刷新、重开或切换模式也不会丢失战绩。 */
+function archiveRun(summary) {
+  if (summary.isCheatRun) return { record: bestRecord, isNewScoreRecord: false, isNewTitanRecord: false }
+
+  const saved = saveRunToRecord({ ...summary, factionId: activeFactionId }, activeDifficultyId)
+  const { record, isBestRun, runTime } = saved
+  bestRecord = record
+  els.hudBest.textContent = `历史最佳 ${formatIsk(record.bestScore)}`
+
+  // 即使画布导出失败，已经保存的成绩和结算弹窗仍然可用。
+  try {
+    renderer.render(engine, performance.now(), { cleanSnapshot: true })
+    const archivePosterUrl = generateKillmailPoster({
+      boardCanvas: els.canvas,
+      summary,
+      bestRecord: record,
+      factionId: activeFactionId,
+      format: 'image/jpeg',
+      quality: 0.82,
+    })
+    if (archivePosterUrl) {
+      attachRecentRunPoster(runTime, archivePosterUrl)
+      if (isBestRun) {
+        attachBestRecordPoster(activeDifficultyId, archivePosterUrl, {
+          factionId: activeFactionId,
+          versionId: summary.versionId || activeVersionId,
+          fleetFull: summary.fleetFull,
+          time: runTime,
+        })
+      }
+    }
+  } catch (error) {
+    console.warn('战报截图保存失败', error)
+  }
+  return saved
+}
+
+function openKillmailModal(summary, { record, isNewScoreRecord, isNewTitanRecord }) {
   lastSummary = summary
   latestPosterDataUrl = ''
-
-  // 先确保画布绘出无红闪、无震屏偏移的清晰终局舰队布局帧，供战损海报截取
-  renderer.render(engine, performance.now(), { cleanSnapshot: true })
-
-  let record = bestRecord
-  let isNewScoreRecord = false
-  let isNewTitanRecord = false
-  let isBestRun = false
-  let runTime = Date.now()
-  if (!summary.isCheatRun) {
-    const saved = saveRunToRecord({ ...summary, factionId: activeFactionId }, activeDifficultyId)
-    record = saved.record
-    isNewScoreRecord = saved.isNewScoreRecord
-    isNewTitanRecord = saved.isNewTitanRecord
-    isBestRun = saved.isBestRun
-    runTime = saved.runTime
-    bestRecord = record
-    els.hudBest.textContent = `历史最佳 ${formatIsk(record.bestScore)}`
-  }
-
-  // 自动生成压缩 JPEG 战报截图并挂接到「最近三局」记录，方便随时回看（作弊测试局不污染历史榜单）
-  const archivePosterUrl = summary.isCheatRun
-    ? ''
-    : generateKillmailPoster({
-        boardCanvas: els.canvas,
-        summary,
-        bestRecord: record,
-        factionId: activeFactionId,
-        format: 'image/jpeg',
-        quality: 0.82,
-      })
-  if (archivePosterUrl) {
-    attachRecentRunPoster(runTime, archivePosterUrl)
-    if (isBestRun) {
-      attachBestRecordPoster(activeDifficultyId, archivePosterUrl, {
-        factionId: activeFactionId,
-        versionId: summary.versionId || activeVersionId,
-        fleetFull: summary.fleetFull,
-        time: runTime,
-      })
-    }
-  }
-
   const highestShip = getFactionShipConfig(summary.maxTier, activeFactionId)
   const diffMode = getDifficultyMode(summary.difficultyId || activeDifficultyId)
   const verCfg = getGameVersion(summary.versionId || activeVersionId)
@@ -882,6 +886,7 @@ function openKillmailModal(summary) {
 }
 
 function closeAllModals() {
+  resetRestartConfirm()
   clearVictoryModalTimer()
   clearKmDismissGuard()
   resetReviveShareFlow()
@@ -1050,19 +1055,21 @@ const engine = new TitanDropEngine({
       clearTimeout(autosaveTimer)
       autosaveTimer = null
     }
-    clearAutosaveState(activeDifficultyId, activeVersionId)
+    resetRestartConfirm()
     clearVictoryModalTimer()
+    const result = archiveRun(summary)
+    clearAutosaveState(activeDifficultyId, activeVersionId)
     if (summary.fleetFull) {
       // 满编泰坦胜利：画面冻结 3 秒放烟花庆祝，防止狂点手滑，3 秒后再弹出结算弹窗
       victoryModalTimer = setTimeout(() => {
         victoryModalTimer = null
-        if (engine.isGameOver && engine.fleetFull) {
-          openKillmailModal(summary)
+        if (engine.isGameOver && engine.fleetFull && engine.runId === summary.runId) {
+          openKillmailModal(summary, result)
         }
       }, 3000)
     } else {
       sound.playGameOver()
-      openKillmailModal(summary)
+      openKillmailModal(summary, result)
     }
   },
 })
@@ -1665,17 +1672,7 @@ function bindUiEvents() {
     showToast(muted ? '🔇 音效已静音' : '🔊 音效已开启', 1500)
   })
 
-  let restartConfirmTimer = null
-  const resetRestartConfirm = () => {
-    if (restartConfirmTimer) {
-      clearTimeout(restartConfirmTimer)
-      restartConfirmTimer = null
-    }
-    els.btnRestart?.classList.remove('is-confirm-restart')
-  }
-
   const restartGame = () => {
-    resetRestartConfirm()
     sound.unlock()
     sound.playUiClick()
     if (autosaveTimer) {
@@ -1685,7 +1682,6 @@ function bindUiEvents() {
     clearAutosaveState(activeDifficultyId, activeVersionId)
     closeAllModals()
     lastSummary = null
-    clearVictoryModalTimer()
     latestPosterDataUrl = ''
     currentRunReported = false
     engine.reset()
@@ -1694,11 +1690,15 @@ function bindUiEvents() {
 
   els.btnRestart.addEventListener('click', () => {
     // 进行中的对局需 3 秒内二次点击确认重开，防止手机窄屏误触清档
-    if (!engine.isGameOver && engine.dropCount > 0 && !restartConfirmTimer) {
+    const confirmed = restartConfirmation?.runId === engine.runId &&
+      performance.now() < restartConfirmation.expiresAt
+    if (!engine.isGameOver && engine.dropCount > 0 && !confirmed) {
+      resetRestartConfirm()
+      restartConfirmation = { runId: engine.runId, expiresAt: performance.now() + 3000 }
       sound.unlock()
       sound.playUiClick()
       els.btnRestart.classList.add('is-confirm-restart')
-      showToast('⚠️ 再次点击右上角重开按钮，确认清空当前对局', 2800)
+      showToast(RESTART_PROMPT, 3000)
       restartConfirmTimer = setTimeout(resetRestartConfirm, 3000)
       return
     }
