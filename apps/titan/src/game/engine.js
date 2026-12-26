@@ -329,7 +329,7 @@ export class TitanDropEngine {
 
   /** 当前产能阶段对应的舰船尺寸缩放倍率（后期起投等级升高时自动缩小图标腾出星域空间） */
   getShipRadiusScale() {
-    return getProductionRadiusScale(this.titanCount, this._isProductionBoostEnabled())
+    return getProductionRadiusScale(this.titanCount, this._isProductionBoostEnabled(), this.difficultyId)
   }
 
   /** 获取当前阶段某等级舰船的实际物理与渲染半径 */
@@ -1526,9 +1526,9 @@ export class TitanDropEngine {
         }
         if (isTitan) {
           const boostEnabled = this._isProductionBoostEnabled()
-          const prevProdStage = getProductionStage(this.titanCount, boostEnabled)
+          const prevProdStage = getProductionStage(this.titanCount, boostEnabled, this.difficultyId)
           this.titanCount += 1
-          const nextProdStage = getProductionStage(this.titanCount, boostEnabled)
+          const nextProdStage = getProductionStage(this.titanCount, boostEnabled, this.difficultyId)
           const prodUpgraded =
             nextProdStage && nextProdStage.stage !== prevProdStage?.stage ? nextProdStage : null
           if (prodUpgraded) {
@@ -2299,7 +2299,11 @@ export class TitanDropEngine {
         Boolean(this.findLanceOriginTitan()) &&
         !this.activeLance && !this.singleShots.length &&
         !this.isGameOver,
-      productionStage: getProductionStage(this.titanCount, this._isProductionBoostEnabled()),
+      productionStage: getProductionStage(
+        this.titanCount,
+        this._isProductionBoostEnabled(),
+        this.difficultyId,
+      ),
       isGameOver: this.isGameOver,
       reviveUsed: this.reviveUsed,
       canRevive: this.isGameOver && !this.fleetFull && !this.reviveUsed,
@@ -2442,7 +2446,11 @@ export class TitanDropEngine {
     this.mergeCount = Math.max(0, Math.floor(Number(state.mergeCount) || 0))
     this.elapsedMs = Math.max(0, Math.round(Number(state.elapsedMs) || 0))
 
-    const prodStage = getProductionStage(this.titanCount, this._isProductionBoostEnabled())
+    const prodStage = getProductionStage(
+      this.titanCount,
+      this._isProductionBoostEnabled(),
+      this.difficultyId,
+    )
     const minDrop = prodStage ? prodStage.minTier : diffMode.minDropTier
     const maxDrop = prodStage ? prodStage.maxTier : diffMode.maxDropTier
     const clampDropTier = (rawTier) => {
@@ -2555,7 +2563,11 @@ export class TitanDropEngine {
     this.currentTier = this._pickDropTier()
     this.nextTier = this._pickDropTier()
     this.aimX = this.clampXForTier(this.aimX, this.currentTier)
-    const stage = getProductionStage(this.titanCount, this._isProductionBoostEnabled())
+    const stage = getProductionStage(
+      this.titanCount,
+      this._isProductionBoostEnabled(),
+      this.difficultyId,
+    )
     this.bannerText = stage
       ? `🔧 作弊跳波 · 第 ${clamped} 艘泰坦（${stage.stageName} ${stage.label}）`
       : `🔧 作弊跳波 · 已设为第 ${clamped} 艘泰坦`

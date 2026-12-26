@@ -38,7 +38,11 @@ export function singleDamage(body) {
 
 export function strikeTarget(game, point) {
   for (const body of game.shipBodies.values()) {
-    if (point.kind === 'single' && body.plugin.shipTier < CAPITAL_MIN_TIER) continue
+    if (point.kind === 'single') {
+      if (body.plugin.shipTier < CAPITAL_MIN_TIER) continue
+      // 泰坦不能对自己发射单体末日：必须存在另一艘泰坦作为发射源
+      if (!game.findLanceOriginTitan(body)) continue
+    }
     const { x, y } = body.position
     if (Math.hypot(point.x - x, point.y - y) <= body.circleRadius) return body
   }
@@ -49,7 +53,9 @@ export function aimCarrier(game, kind, x, y) {
       game.carrierAction || game.isLanceAiming || game.activeLance || !Number.isFinite(x+y)) return false
   if (kind === 'single') {
     if (!game.lanceCharges || !game.findLanceOriginTitan()) return false
-    game.carrierAim = {kind, x, y}
+    const prevTargetId = game.carrierAim?.kind === 'single' ? game.carrierAim.targetId ?? null : null
+    const prevBurstCount = game.carrierAim?.kind === 'single' ? game.carrierAim.burstCount ?? 1 : 1
+    game.carrierAim = { kind, x, y, targetId: prevTargetId, burstCount: prevBurstCount }
     return true
   }
   if (kind === 'strike') {
@@ -117,20 +123,57 @@ export function toggleStrikeSelection(game, body) {
   return { ok: true, action: 'added', cost, ...next }
 }
 
+/** 计算单艘旗舰当前最多可连续锁定发射的单体末日发数（不超过剩余充能与击杀所需发数） */
+export function maxSingleBurst(game, body) {
+  if (!body || body.plugin.shipTier < CAPITAL_MIN_TIER) return 1
+  const needed = Math.max(1, Math.ceil((body.plugin.hp || body.plugin.maxHp || 1) / singleDamage(body)))
+  return Math.max(1, Math.min(game.lanceCharges || 1, needed))
+}
+
+/** 连续点选同一艘旗舰时叠加单体末日连射发数（1 -> 2 -> ... -> 上限 -> 1）；切换目标时重置为 1 发 */
+export function cycleSingleBurst(game, body) {
+  const aim = game.carrierAim
+  if (!aim || aim.kind !== 'single' || !body || !game.shipBodies.has(body.id)) {
+    return { burstCount: 1, maxBurst: 1, needed: 1 }
+  }
+  const needed = Math.max(1, Math.ceil((body.plugin.hp || body.plugin.maxHp || 1) / singleDamage(body)))
+  const maxBurst = maxSingleBurst(game, body)
+  if (aim.targetId === body.id) {
+    aim.burstCount = aim.burstCount >= maxBurst ? 1 : (aim.burstCount || 1) + 1
+  } else {
+    aim.targetId = body.id
+    aim.burstCount = 1
+  }
+  return { burstCount: aim.burstCount, maxBurst, needed }
+}
+
 export function fireCarrier(game, factionId = 'classic') {
   const aim = game.carrierAim
   if (!aim || !aimCarrier(game,aim.kind,aim.x,aim.y)) return false
   if (aim.kind === 'single') {
-    const body = strikeTarget(game, aim)
-    if (!body) return false
-    const source = game.findLanceOriginTitan(body) || body
-    game.singleShots.push({
-      style: factionId, age: 0, radius: body.circleRadius,
-      originId: source.id, targetId: body.id,
-      from: { ...source.position }, to: { ...body.position },
-    })
-    game.lanceCharges--
-    game.lanceGraceMs = Math.max(game.lanceGraceMs, SINGLE_DURATION)
+    const body =
+      (aim.targetId != null ? game.shipBodies.get(aim.targetId) : null) || strikeTarget(game, aim)
+    if (!body || body.plugin.shipTier < CAPITAL_MIN_TIER) return false
+    const source = game.findLanceOriginTitan(body)
+    if (!source) return false
+    const maxBurst = maxSingleBurst(game, body)
+    const shots = Math.max(1, Math.min(maxBurst, Math.floor(Number(aim.burstCount) || 1)))
+    for (let i = 0; i < shots; i++) {
+      game.singleShots.push({
+        style: factionId,
+        age: -i * SINGLE_BURST_INTERVAL_MS,
+        radius: body.circleRadius,
+        originId: source.id,
+        targetId: body.id,
+        from: { ...source.position },
+        to: { ...body.position },
+      })
+    }
+    game.lanceCharges -= shots
+    game.lanceGraceMs = Math.max(
+      game.lanceGraceMs,
+      SINGLE_DURATION + (shots - 1) * SINGLE_BURST_INTERVAL_MS,
+    )
     game.carrierAim = null
     game._emitStateChange()
     return true
@@ -283,43 +326,79 @@ export function tickCarrier(game,dt) {
 }
 
 export const SINGLE_DURATION = 930
+export const SINGLE_BURST_INTERVAL_MS = 240
 export function impactTimeMs(style) {
   return style === 'caldari' ? 380 : style === 'minmatar' ? 175 : 90
 }
 
 export function tickSingleShot(game, dt) {
-  const shot = game.singleShots[0]
-  if (!shot) return
-  const body = game.shipBodies.get(shot.targetId)
-  const source = game.shipBodies.get(shot.originId)
-  if (source) Object.assign(shot.from, source.position)
-  if (body) Object.assign(shot.to, body.position)
-  const contact = impactTimeMs(shot.style)
-  if (body && shot.age < contact && shot.age + dt >= contact) {
-    game.callbacks.onWeaponImpact?.()
-    game.shakeIntensity = 3
-    body.plugin.lastHitAtMs = game.elapsedMs
-  }
-  shot.age += dt
-  if (shot.age < SINGLE_DURATION) return
-  game.singleShots.length = 0
-  if (body) {
-    body.plugin.hp = Math.max(0, body.plugin.hp - singleDamage(body))
-    body.plugin.lastHitAtMs = game.elapsedMs
-    const { x, y } = body.position
-    const killed = body.plugin.hp === 0
-    if (killed) {
-      Matter.World.remove(game.matterEngine.world, body)
-      game.shipBodies.delete(body.id)
-      game.shakeIntensity = 10
-      game.shockwaves.push({ x, y, radius: 8, maxRadius: body.circleRadius*2.4,
-        color: '#ffad52', lineWidth: 4, life: 0, maxLife: 520 })
-      game.callbacks.onWeaponKill?.()
+  if (!game.singleShots.length) return
+  const remaining = []
+  let resolvedAny = false
+
+  for (const shot of game.singleShots) {
+    const body = game.shipBodies.get(shot.targetId)
+    const source = game.shipBodies.get(shot.originId)
+    if (source) Object.assign(shot.from, source.position)
+    if (body) Object.assign(shot.to, body.position)
+
+    const prevAge = shot.age
+    shot.age += dt
+    if (shot.age < 0) {
+      remaining.push(shot)
+      continue
     }
-    game._spawnFireworkBurst(x,y,killed ? 56 : 12,killed ? ['#fff','#ffde83','#ff792b'] : ['#fff','#65ceff'])
-    game.bannerText = killed ? '单体末日 · 旗舰已击毁' : '单体末日 · 剩余 ' + body.plugin.hp + ' HP'
-    game.bannerMaxMs = game.bannerLifeMs = 1000
+
+    const contact = impactTimeMs(shot.style)
+    if (body && prevAge < contact && shot.age >= contact) {
+      game.callbacks.onWeaponImpact?.()
+      game.shakeIntensity = Math.max(game.shakeIntensity, 3)
+      body.plugin.lastHitAtMs = game.elapsedMs
+    }
+
+    if (shot.age < SINGLE_DURATION) {
+      remaining.push(shot)
+      continue
+    }
+
+    resolvedAny = true
+    if (body && game.shipBodies.has(body.id)) {
+      body.plugin.hp = Math.max(0, body.plugin.hp - singleDamage(body))
+      body.plugin.lastHitAtMs = game.elapsedMs
+      const { x, y } = body.position
+      const killed = body.plugin.hp === 0
+      if (killed) {
+        Matter.World.remove(game.matterEngine.world, body)
+        game.shipBodies.delete(body.id)
+        game.shakeIntensity = Math.max(game.shakeIntensity, 10)
+        game.shockwaves.push({
+          x,
+          y,
+          radius: 8,
+          maxRadius: body.circleRadius * 2.4,
+          color: '#ffad52',
+          lineWidth: 4,
+          life: 0,
+          maxLife: 520,
+        })
+        game.callbacks.onWeaponKill?.()
+      }
+      game._spawnFireworkBurst(
+        x,
+        y,
+        killed ? 56 : 12,
+        killed ? ['#fff', '#ffde83', '#ff792b'] : ['#fff', '#65ceff'],
+      )
+      game.bannerText = killed ? '单体末日 · 旗舰已击毁' : '单体末日 · 剩余 ' + body.plugin.hp + ' HP'
+      game.bannerMaxMs = game.bannerLifeMs = 1000
+    }
   }
-  game._emitStateChange()
-  game.callbacks.onWeaponResolved?.()
+
+  game.singleShots = remaining
+  if (resolvedAny) {
+    game._emitStateChange()
+    if (!remaining.length) {
+      game.callbacks.onWeaponResolved?.()
+    }
+  }
 }

@@ -729,9 +729,7 @@ export function getShipImageUrls(typeId, customImageUrl = '') {
 }
 
 /**
- * v2.0 泰坦工业产能跃升（方案 A：简单 + 中等模式通用，v1.0 怀旧版不启用）
- * 随着本局合成泰坦数量增加，阶梯提升投放舰船等级（最高仅到 Lv.7 战列舰，绝不直接空投旗舰），
- * 将 256 艘满编泰坦舰队实战耗时压缩至约 1 小时。
+ * v2.0 泰坦工业产能跃升（简单版：爽打满编节奏；中等版：硬核运营节奏；v1.0 怀旧版不启用）
  */
 export const TITAN_PRODUCTION_TIERS = [
   {
@@ -776,27 +774,64 @@ export const TITAN_PRODUCTION_TIERS = [
   },
 ]
 
+/** 中等模式平衡版产能跃升（12/40/100 艘，最高驱逐～战列，缩放至 0.78，实战约 1～1.5 小时满编） */
+export const NORMAL_PRODUCTION_TIERS = [
+  {
+    stage: 1,
+    stageName: '产能 I 级',
+    minTitans: 12,
+    minTier: 2,
+    maxTier: 5,
+    radiusScale: 0.93,
+    label: '穿梭～巡洋（Lv.2～5）',
+    dropWeights: { 2: 24, 3: 26, 4: 26, 5: 24 },
+  },
+  {
+    stage: 2,
+    stageName: '产能 II 级',
+    minTitans: 40,
+    minTier: 3,
+    maxTier: 6,
+    radiusScale: 0.86,
+    label: '护卫～战巡（Lv.3～6）',
+    dropWeights: { 3: 24, 4: 26, 5: 26, 6: 24 },
+  },
+  {
+    stage: 3,
+    stageName: '产能 III 级',
+    minTitans: 100,
+    minTier: 4,
+    maxTier: 7,
+    radiusScale: 0.78,
+    label: '驱逐～战列（Lv.4～7）',
+    dropWeights: { 4: 24, 5: 26, 6: 26, 7: 24 },
+  },
+]
+
 /**
  * 获取当前产能阶段对应的舰船缩放倍率（随后期高阶投放自动拉远视角，避免棋盘拥挤）
  * @param {number} titanCount
  * @param {boolean} [enabled=true]
+ * @param {string} [difficultyId='easy']
  */
-export function getProductionRadiusScale(titanCount = 0, enabled = true) {
-  const stage = getProductionStage(titanCount, enabled)
+export function getProductionRadiusScale(titanCount = 0, enabled = true, difficultyId = 'easy') {
+  const stage = getProductionStage(titanCount, enabled, difficultyId)
   return stage?.radiusScale ?? 1
 }
 
 /**
- * 获取当前泰坦数对应的产能跃升阶段（未达 10 艘或未启用时返回 null）
+ * 获取当前泰坦数对应的产能跃升阶段（未达门槛或未启用时返回 null）
  * @param {number} titanCount
  * @param {boolean} [enabled=true]
+ * @param {string} [difficultyId='easy']
  */
-export function getProductionStage(titanCount = 0, enabled = true) {
+export function getProductionStage(titanCount = 0, enabled = true, difficultyId = 'easy') {
   if (!enabled) return null
+  const tiers = difficultyId === 'normal' ? NORMAL_PRODUCTION_TIERS : TITAN_PRODUCTION_TIERS
   const count = Math.max(0, Math.floor(Number(titanCount) || 0))
-  for (let i = TITAN_PRODUCTION_TIERS.length - 1; i >= 0; i--) {
-    if (count >= TITAN_PRODUCTION_TIERS[i].minTitans) {
-      return TITAN_PRODUCTION_TIERS[i]
+  for (let i = tiers.length - 1; i >= 0; i--) {
+    if (count >= tiers[i].minTitans) {
+      return tiers[i]
     }
   }
   return null
@@ -804,9 +839,8 @@ export function getProductionStage(titanCount = 0, enabled = true) {
 
 /**
  * 按当前难度权重随机抽取下一艘可投放舰船（支持 v2.0 泰坦产能跃升）
- * - 简单版初始：Lv.1 新手船 ~ Lv.4 驱逐舰
- * - 中等版初始：Lv.0 太空舱 ~ Lv.4 驱逐舰
- * - 产能跃升后（10/30/80/160 艘泰坦）：阶梯升级至 Lv.2～5 / Lv.3～6 / Lv.4～7 / Lv.5～7
+ * - 简单版初始：Lv.1 新手船 ~ Lv.4 驱逐舰（10/30/80/160 艘阶梯升级）
+ * - 中等版初始：Lv.0 太空舱 ~ Lv.4 驱逐舰（15/50/120 艘收紧升级）
  * @param {() => number} [rng=Math.random]
  * @param {string} [difficultyId=DEFAULT_DIFFICULTY_ID]
  * @param {{ titanCount?: number, enableProductionBoost?: boolean }} [options]
@@ -818,7 +852,7 @@ export function pickRandomDropTier(
   options = {},
 ) {
   const mode = getDifficultyMode(difficultyId)
-  const stage = getProductionStage(options.titanCount, Boolean(options.enableProductionBoost))
+  const stage = getProductionStage(options.titanCount, Boolean(options.enableProductionBoost), mode.id)
   const weights = stage ? stage.dropWeights : mode.dropWeights
   const pool = Object.entries(weights)
     .map(([tierStr, weight]) => ({ tier: Number(tierStr), weight: Number(weight) || 0 }))

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TitanDropEngine } from '../src/game/engine.js'
-import { aimCarrier, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
+import { aimCarrier, cycleSingleBurst, fireCarrier, getStrikeSelection, targets, tickCarrier, toggleStrikeSelection } from '../src/game/carrier.js'
 
 function setup() {
   const game = new TitanDropEngine({ versionId: '2.0' })
@@ -207,8 +207,10 @@ it.each([[8,1,600],[9,2,450],[10,4,350]])('单体末日击毁 Lv.%i 需要 %i �
   let game = new TitanDropEngine({versionId:'2.0'})
   game.dropCount = 5
   game.lanceCharges = hits
-  if (tier !== 10) game.spawnShipBody(10,100,510)
-  game.spawnShipBody(tier,310,510)
+  const shooter = game.spawnShipBody(10,100,510)
+  shooter.isStatic = true
+  const victim = game.spawnShipBody(tier,310,510)
+  victim.isStatic = true
   game.spawnShipBody(7,100,230)
   for (const [x,y] of [[20,20],[100,230]]) {
     expect(aimCarrier(game,'single',x,y)).toBe(true)
@@ -220,17 +222,20 @@ it.each([[8,1,600],[9,2,450],[10,4,350]])('单体末日击毁 Lv.%i 需要 %i �
     expect(fireCarrier(game)).toBe(true)
     expect(game.lanceCharges).toBe(left)
     for (let i=0;i<19;i++) game.step(50)
-    const target = [...game.shipBodies.values()].find(b=>b.plugin.shipTier===tier)
+    const target = [...game.shipBodies.values()].find(b=>b.plugin.shipTier===tier && b.position.x > 200)
     if (!left) expect(target).toBeUndefined()
     else {
       expect(target.plugin.hp).toBe(damage*left)
       const restored = new TitanDropEngine()
       expect(restored.importSaveState(game.exportSaveState())).toBe(true)
+      for (const b of restored.shipBodies.values()) {
+        if (b.plugin.shipTier >= 8) b.isStatic = true
+      }
       game = restored
     }
   }
   expect(aimCarrier(game,'single',310,510)).toBe(false)
-  expect(game.shipBodies.size).toBe(tier===10 ? 1 : 2)
+  expect(game.shipBodies.size).toBe(2)
 })
 
 it.each(['classic','amarr','caldari','gallente','minmatar'])('单体末日记录 %s 发射位置并及时清理特效', faction => {
@@ -406,4 +411,37 @@ it('主动技能充能受方案 A 上限约束（定点击毁 10 / 铁骑轰炸 
   expect(restored.carrierCharges).toBe(4)
   expect(restored.lanceCharges).toBe(4)
   expect(restored.shakeCharges).toBe(10)
+})
+
+it('单体末日支持对同一旗舰连续点选叠加连射，一次齐发 4 发直接秒杀满血泰坦', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  game.spawnShipBody(10, 100, 520)
+  const targetTitan = game.spawnShipBody(10, 310, 520)
+  game.lanceCharges = 4
+
+  expect(aimCarrier(game, 'single', 310, 520)).toBe(true)
+  expect(cycleSingleBurst(game, targetTitan).burstCount).toBe(1)
+  expect(cycleSingleBurst(game, targetTitan).burstCount).toBe(2)
+  expect(cycleSingleBurst(game, targetTitan).burstCount).toBe(3)
+  expect(cycleSingleBurst(game, targetTitan).burstCount).toBe(4)
+
+  expect(fireCarrier(game, 'amarr')).toBe(true)
+  expect(game.lanceCharges).toBe(0)
+  expect(game.singleShots).toHaveLength(4)
+
+  // 推进足够时间让 4 发错峰单体末日全部命中结算
+  for (let i = 0; i < 45; i++) game.step(50)
+  expect(game.singleShots).toHaveLength(0)
+  expect(game.shipBodies.has(targetTitan.id)).toBe(false)
+})
+
+it('场上仅有 1 艘泰坦时禁止对自己发射单体末日且不扣充能', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  const onlyTitan = game.spawnShipBody(10, 210, 520)
+  game.lanceCharges = 2
+  expect(aimCarrier(game, 'single', onlyTitan.position.x, onlyTitan.position.y)).toBe(true)
+  expect(fireCarrier(game, 'amarr')).toBe(false)
+  expect(game.lanceCharges).toBe(2)
+  expect(game.singleShots).toHaveLength(0)
+  expect(game.shipBodies.has(onlyTitan.id)).toBe(true)
 })

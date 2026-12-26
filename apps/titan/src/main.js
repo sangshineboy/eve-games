@@ -1,4 +1,4 @@
-import { getStrikeSelection, strikeCost, strikeTarget, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
+import { cycleSingleBurst, getStrikeSelection, maxSingleBurst, strikeCost, strikeTarget, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -1066,6 +1066,22 @@ function bindCanvasPointerControls() {
             : '无畏炸弹 · 可连续点选多艘常规船（再点取消）'
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
         confirm.disabled = !selected || activePointerId !== null
+      } else if (kind === 'single') {
+        const lockedTarget =
+          engine.carrierAim?.targetId != null
+            ? engine.shipBodies.get(engine.carrierAim.targetId)
+            : target
+        let label = '单体末日 · 请瞄准旗舰（连续点击同一目标可叠加连射）'
+        if (selected && lockedTarget) {
+          const maxBurst = maxSingleBurst(engine, lockedTarget)
+          const burst = Math.max(1, Math.min(maxBurst, engine.carrierAim?.burstCount || 1))
+          label =
+            maxBurst > 1
+              ? `单体末日 · 已锁定 ${burst} 发（再点目标叠加，最多 ${maxBurst} 发）`
+              : '单体末日 · 已锁定（1 发）'
+        }
+        if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        confirm.disabled = !selected || activePointerId !== null
       } else {
         const multiTitans = engine.isLanceAiming && engine.getTitansOnBoard().length >= 2
         const aimPrompt =
@@ -1249,11 +1265,25 @@ function bindCanvasPointerControls() {
         }
         selected = getStrikeSelection(engine).bodies.length > 0
       } else if (selected && gesture === 'single') {
-        target = strikeTarget(engine, engine.carrierAim)
-        if (!target) {
+        const hit = strikeTarget(engine, engine.carrierAim)
+        if (!hit) {
+          target = null
+          if (engine.carrierAim) {
+            engine.carrierAim.targetId = null
+            engine.carrierAim.burstCount = 1
+          }
           selected = false
-          showToast(weapons[gesture].hint, 1300)
+          const hitSelfTitan = engine.findLanceOriginTitanAt(pt.x, pt.y)
+          showToast(
+            hitSelfTitan && !engine.findLanceOriginTitan(hitSelfTitan)
+              ? '泰坦无法对自己发射单体末日（请瞄准其他旗舰）'
+              : weapons[gesture].hint,
+            1500,
+          )
         } else {
+          target = hit
+          cycleSingleBurst(engine, hit)
+          sound.playUiClick()
           selected = true
         }
       }
@@ -1682,8 +1712,8 @@ function bindUiEvents() {
         desc: '每合成 1 艘泰坦获得 1 发共享末日充能（上限 4 发，满仓请及时使用）。场上存在泰坦时，点击展开可自由选择单体末日、长枪、玻色力场发生器或收割者。',
       },
       single: {
-        title: '单体末日 · 旗舰点杀',
-        desc: '由泰坦发射阵营专属单体末日，锁定击毁旗舰（Lv.8+）：满血小旗舰需 1 发、大航需 2 发、泰坦需 4 发。',
+        title: '单体末日 · 旗舰连射点杀',
+        desc: '由泰坦发射阵营专属单体末日，锁定击毁旗舰（Lv.8+）：满血小旗舰需 1 发、大航需 2 发、泰坦需 4 发；连续点击同一目标可叠加连射发数一次齐发，省去反复操作。',
       },
       lance: {
         title: `${lanceLabel} · 直线反小船`,
@@ -2241,10 +2271,8 @@ function bindUiEvents() {
     }, 2500)
   })
   els.cheatModalClose?.addEventListener('click', () => {
+    sound.playUiClick()
     if (els.cheatModal) els.cheatModal.hidden = true
-  })
-  els.cheatModal?.addEventListener('click', (e) => {
-    if (e.target === els.cheatModal) els.cheatModal.hidden = true
   })
   const applyCheatWaveValue = (raw) => {
     const val = Math.max(0, Math.min(255, Math.floor(Number(raw) || 0)))

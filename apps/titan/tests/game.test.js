@@ -1240,55 +1240,62 @@ it('场上有两艘泰坦时支持自选发射泰坦并从对应位置与角度�
   expect(game.findLanceOriginTitan().id).toBe(titanRight.id)
 })
 
-it('v2.0 简单与中等模式合出 10/30/80/160 艘泰坦时触发工业产能跃升，v1.0 怀旧版不受影响', () => {
-  for (const diffId of ['easy', 'normal']) {
-    const game = new TitanDropEngine({ versionId: '2.0', difficultyId: diffId, rng: () => 0.99 })
-    // 初始 0 艘泰坦：最高投到 Lv.4 驱逐舰
-    expect(game._pickDropTier()).toBe(4)
+it('v2.0 简单版（10/30/80/160）与中等版（15/50/120 收紧）按各自节奏触发工业产能跃升，v1.0 怀旧版不受影响', () => {
+  // 1. 简单版：10 / 30 / 80 / 160 艘，最高 Lv.5～7，缩放 0.90 / 0.82 / 0.74 / 0.68
+  const easy = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy', rng: () => 0.99 })
+  expect(easy._pickDropTier()).toBe(4)
 
-    // 合成第 10 艘泰坦触发产能 I 级（Lv.2～5），待投低级船立即升级
-    game.titanCount = 9
-    game.currentTier = 1
-    game.nextTier = 1
-    const supA = game.spawnShipBody(9, 150, 420)
-    const supB = game.spawnShipBody(9, 250, 420)
-    game._pendingMergePairs = [[supA, supB]]
-    game._processPendingMerges()
-    expect(game.titanCount).toBe(10)
-    expect(game.bannerText).toContain('产能 I 级')
-    expect(game.currentTier).toBeGreaterThanOrEqual(2)
-    expect(game.currentTier).toBeLessThanOrEqual(5)
-    expect(game.nextTier).toBeGreaterThanOrEqual(2)
+  easy.titanCount = 9
+  easy.currentTier = 1
+  easy.nextTier = 1
+  const supA = easy.spawnShipBody(9, 150, 420)
+  const supB = easy.spawnShipBody(9, 250, 420)
+  easy._pendingMergePairs = [[supA, supB]]
+  easy._processPendingMerges()
+  expect(easy.titanCount).toBe(10)
+  expect(easy.bannerText).toContain('产能 I 级')
+  expect(easy.currentTier).toBeGreaterThanOrEqual(2)
+  expect(easy.currentTier).toBeLessThanOrEqual(5)
 
-    // 依次校验 30 / 80 / 160 艘泰坦的起投范围与最高不超 Lv.7 战列舰，以及舰船半径自动缩小
-    const stages = [
-      [30, 3, 6, 0.82],
-      [80, 4, 7, 0.74],
-      [160, 5, 7, 0.68],
-    ]
-    for (const [count, minT, maxT, scale] of stages) {
-      game.titanCount = count
-      const low = pickRandomDropTier(() => 0, diffId, { titanCount: count, enableProductionBoost: true })
-      const high = pickRandomDropTier(() => 0.999, diffId, { titanCount: count, enableProductionBoost: true })
-      expect(low).toBe(minT)
-      expect(high).toBe(maxT)
-      expect(game.getShipRadiusScale()).toBeCloseTo(scale, 2)
-      expect(game.getEffectiveRadius(7)).toBe(Math.round(SHIPS[7].radius * scale))
-    }
-
-    // 读档保留高阶待投槽（如 Lv.7 战列不被降回 Lv.4）
-    game.dropCount = 20
-    game.titanCount = 160
-    game.currentTier = 7
-    game.nextTier = 6
-    const saved = game.exportSaveState()
-    const restored = new TitanDropEngine({ versionId: '2.0', difficultyId: diffId })
-    expect(restored.importSaveState(saved)).toBe(true)
-    expect(restored.currentTier).toBe(7)
-    expect(restored.nextTier).toBe(6)
+  for (const [count, minT, maxT, scale] of [
+    [30, 3, 6, 0.82],
+    [80, 4, 7, 0.74],
+    [160, 5, 7, 0.68],
+  ]) {
+    easy.titanCount = count
+    expect(pickRandomDropTier(() => 0, 'easy', { titanCount: count, enableProductionBoost: true })).toBe(minT)
+    expect(pickRandomDropTier(() => 0.999, 'easy', { titanCount: count, enableProductionBoost: true })).toBe(maxT)
+    expect(easy.getShipRadiusScale()).toBeCloseTo(scale, 2)
+    expect(easy.getEffectiveRadius(7)).toBe(Math.round(SHIPS[7].radius * scale))
   }
 
-  // v1.0 怀旧版不启用产能跃升
+  // 读档保留高阶待投槽（如 Lv.7 战列不被降回 Lv.4）
+  easy.dropCount = 20
+  easy.titanCount = 160
+  easy.currentTier = 7
+  easy.nextTier = 6
+  const saved = easy.exportSaveState()
+  const restored = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy' })
+  expect(restored.importSaveState(saved)).toBe(true)
+  expect(restored.currentTier).toBe(7)
+  expect(restored.nextTier).toBe(6)
+
+  // 2. 中等版平衡：10 艘尚未触发，12 / 40 / 100 艘依次升至 Lv.2～5 / Lv.3～6 / Lv.4～7，缩放 0.93 / 0.86 / 0.78
+  const normal = new TitanDropEngine({ versionId: '2.0', difficultyId: 'normal', rng: () => 0.5 })
+  normal.titanCount = 10
+  expect(normal.getShipRadiusScale()).toBe(1)
+  for (const [count, minT, maxT, scale] of [
+    [12, 2, 5, 0.93],
+    [40, 3, 6, 0.86],
+    [100, 4, 7, 0.78],
+  ]) {
+    normal.titanCount = count
+    expect(pickRandomDropTier(() => 0, 'normal', { titanCount: count, enableProductionBoost: true })).toBe(minT)
+    expect(pickRandomDropTier(() => 0.999, 'normal', { titanCount: count, enableProductionBoost: true })).toBe(maxT)
+    expect(normal.getShipRadiusScale()).toBeCloseTo(scale, 2)
+  }
+
+  // 3. v1.0 怀旧版不启用产能跃升
   const legacy = new TitanDropEngine({ versionId: '1.0', difficultyId: 'easy', rng: () => 0.99 })
   legacy.titanCount = 160
   expect(legacy._pickDropTier()).toBe(4)
@@ -1317,10 +1324,10 @@ it('方案 A+B：双泰坦自带双星引力可自动靠拢融合；仅有两艘
 })
 
 it('作弊模式可手动设置泰坦波次、同步产能跃升、补满技能并标记 isCheatRun 随存档保留', () => {
-  const game = new TitanDropEngine({ versionId: '2.0', difficultyId: 'normal', rng: () => 0.5 })
+  const game = new TitanDropEngine({ versionId: '2.0', difficultyId: 'easy', rng: () => 0.5 })
   expect(game.isCheatRun).toBe(false)
 
-  // 跳至第 80 艘泰坦（产能 III 级 Lv.4～7）
+  // 跳至第 80 艘泰坦（简单版产能 III 级 Lv.4～7）
   expect(game.applyCheatWave(80)).toBe(true)
   expect(game.isCheatRun).toBe(true)
   expect(game.titanCount).toBe(80)

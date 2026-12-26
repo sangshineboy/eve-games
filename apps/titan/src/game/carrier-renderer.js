@@ -1,4 +1,4 @@
-import { getStrikeSelection, singleDamage, strikeCost, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
+import { getStrikeSelection, maxSingleBurst, singleDamage, strikeCost, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
 
 const tau = 2*Math.PI
 function ring(ctx,p,r,fill=false) {
@@ -139,23 +139,33 @@ export function drawCarrier(ctx,game,now) {
       return
     }
 
-    const target = strikeTarget(game,a)
+    const locked = a.targetId != null ? game.shipBodies.get(a.targetId) : null
+    const target = locked || strikeTarget(game, a)
     const center = target?.position ?? a
     const r = target ? target.circleRadius + 4 : 12
     ctx.save()
-    ctx.lineWidth = 2
+    ctx.lineWidth = 2.2
     ctx.strokeStyle = target ? '#67e8f9' : '#ff9386'
     ctx.fillStyle = '#22d3ee33'
     ring(ctx,center,r,Boolean(target))
     if (target) {
       const hits = Math.ceil(target.plugin.hp / singleDamage(target))
+      const maxBurst = maxSingleBurst(game, target)
+      const isLocked = Boolean(locked && locked.id === target.id)
+      const burst = isLocked ? Math.max(1, Math.min(maxBurst, a.burstCount || 1)) : 1
+      const label = isLocked && maxBurst > 1
+        ? burst >= hits
+          ? `连射 ${burst} 发 · 斩杀`
+          : `连射 ${burst}/${hits} 发`
+        : '还需 ' + hits + ' 发'
+      const boxW = Math.max(72, label.length * 11 + 16)
       ctx.fillStyle = '#140c1bee'
-      ctx.fillRect(center.x-34,center.y-12,68,24)
-      ctx.fillStyle = '#ffe5ec'
+      ctx.fillRect(center.x - boxW / 2, center.y - 12, boxW, 24)
+      ctx.fillStyle = burst >= hits && isLocked ? '#fde047' : '#ffe5ec'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.font = 'bold 14px sans-serif'
-      ctx.fillText('还需 ' + hits + ' 发',center.x,center.y)
+      ctx.font = 'bold 13px sans-serif'
+      ctx.fillText(label, center.x, center.y)
     }
     ctx.translate(center.x,center.y)
     for (let i=0; i<4; i++) {

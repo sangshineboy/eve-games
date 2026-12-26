@@ -120,6 +120,7 @@ export function drawSingleDoomsday(ctx, game, faction, now) {
   }
   for (const shot of game.singleShots) {
     const {age,from,to,radius,style} = shot
+    if (age < 0) continue
     const color = colors[style] || colors.amarr
     const dx=to.x-from.x, dy=to.y-from.y
     const length = Math.hypot(dx,dy)
