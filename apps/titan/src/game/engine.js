@@ -207,6 +207,7 @@ export class TitanDropEngine {
 
     // 胜负状态
     this.isGameOver = false
+    this.reviveUsed = false
 
     // 视觉特效池
     /** @type {Array<{ x: number, y: number, vx: number, vy: number, size: number, color: string, alpha: number, life: number, maxLife: number, gravity?: number }>} */
@@ -575,6 +576,7 @@ export class TitanDropEngine {
     this.dangerStatus = 'safe'
     this.dangerElapsedMs = 0
     this.breachingBodyIds.clear()
+    this._evaluateDangerAndTiDi(0)
     this.shakeCharges = Math.max(0, this.shakeCharges - 1)
     this.shakeCooldownMs = diffMode.shakeCooldownMs || GAME_CONFIG.SHAKE_COOLDOWN_MS
     this._lastMotionAtMs = this.elapsedMs
@@ -1074,6 +1076,7 @@ export class TitanDropEngine {
   /** 判断某艘舰船是否处于当前末日武器命中区域（长枪直线走廊 / 玻色 50° 扇形 / 扫射 100° 扇形） */
   isBodyInDoomsdayArea(body, originId, ox, oy, angle, weaponType) {
     if (body.id === originId) return false
+    if (weaponType === 'boson' && body.plugin.shipTier >= TITAN_TIER) return false
     const vx = body.position.x - ox
     const vy = body.position.y - oy
     const r = body.circleRadius || getShipConfig(body.plugin.shipTier).radius
@@ -1120,12 +1123,15 @@ export class TitanDropEngine {
 
     for (const body of targets) {
       const tier = body.plugin.shipTier
+      if (isBoson && tier >= TITAN_TIER) continue
       const ship = getShipConfig(tier)
       const isCapital = tier >= CAPITAL_MIN_TIER
       const damage = isBoson
-        ? isCapital
-          ? GAME_CONFIG.BOSON_CAPITAL_DAMAGE
-          : GAME_CONFIG.BOSON_SUBCAP_DAMAGE
+        ? tier === 9
+          ? GAME_CONFIG.BOSON_SUPERCARRIER_DAMAGE
+          : isCapital
+            ? GAME_CONFIG.BOSON_CAPITAL_DAMAGE
+            : GAME_CONFIG.BOSON_SUBCAP_DAMAGE
         : isCapital
           ? GAME_CONFIG.LANCE_CAPITAL_DAMAGE
           : GAME_CONFIG.LANCE_SUBCAP_DAMAGE
@@ -1375,7 +1381,7 @@ export class TitanDropEngine {
 
         if (newTier === CAPITAL_MIN_TIER && this.carrierEnabled) this.strikeCharges++
         if (newTier === 9 && this.carrierEnabled) {
-          this.carrierCharges = Math.min(3, this.carrierCharges + 1)
+          this.carrierCharges = Math.min(4, this.carrierCharges + 1)
         }
         if (isTitan) {
           this.titanCount += 1
@@ -1695,6 +1701,56 @@ export class TitanDropEngine {
     return this.versionId === '2.1' && this.titanCount >= TITAN_FLEET_LIMIT
   }
 
+  /** 战败后通过分享链接触发本局唯一一次复活（清理顶部拥堵常规船并给予 3.5s 警报豁免） */
+  revive() {
+    if (!this.isGameOver || this.fleetFull || this.reviveUsed) return false
+    this.reviveUsed = true
+    this.isGameOver = false
+    this.isAiming = false
+    this.dangerStatus = 'safe'
+    this.dangerElapsedMs = 0
+    this.breachingBodyIds.clear()
+    this.cooldownRemainingMs = 0
+    this.shakeGraceMs = Math.max(this.shakeGraceMs, 3500)
+
+    const clearLineY = GAME_CONFIG.DANGER_LINE_Y + 115
+    let clearedCount = 0
+    for (const body of [...this.shipBodies.values()]) {
+      const tier = body.plugin.shipTier || 0
+      const r = body.circleRadius || getShipConfig(tier).radius
+      const topEdge = body.position.y - r
+      if (tier < CAPITAL_MIN_TIER && topEdge <= clearLineY) {
+        World.remove(this.matterEngine.world, body)
+        this.shipBodies.delete(body.id)
+        clearedCount += 1
+        this._spawnFireworkBurst(body.position.x, body.position.y, 12, ['#34d399', '#38bdf8', '#fef08a'])
+      }
+    }
+
+    this.flashColor = '#34d399'
+    this.flashAlpha = 0.65
+    this.shakeIntensity = 8
+    this.shockwaves.push({
+      x: GAME_CONFIG.WORLD_WIDTH / 2,
+      y: GAME_CONFIG.DANGER_LINE_Y + 24,
+      radius: 20,
+      maxRadius: 340,
+      color: '#34d399',
+      lineWidth: 4,
+      life: 0,
+      maxLife: 680,
+    })
+    this.bannerText =
+      clearedCount > 0
+        ? `克隆体复苏！已清理顶部 ${clearedCount} 艘舰船（仅限 1 次）`
+        : '克隆体复苏！3.5 秒警戒豁免已激活（仅限 1 次）'
+    this.bannerMaxMs = this.bannerLifeMs = 2400
+
+    this._evaluateDangerAndTiDi(0)
+    this._emitStateChange()
+    return true
+  }
+
   /** 判定 Game Over（也可以由调试或极端情况主动调用） */
   triggerGameOver() {
     if (this.isGameOver) return
@@ -1846,6 +1902,8 @@ export class TitanDropEngine {
         !this.activeLance && !this.singleShots.length &&
         !this.isGameOver,
       isGameOver: this.isGameOver,
+      reviveUsed: this.reviveUsed,
+      canRevive: this.isGameOver && !this.fleetFull && !this.reviveUsed,
     }
   }
 
@@ -1862,6 +1920,7 @@ export class TitanDropEngine {
       doomsdayCount: this.doomsdayCount,
       maxTier: this.maxTier,
       fleetFull: this.fleetFull,
+      reviveUsed: this.reviveUsed,
       maxShipName: highestShip.name,
       dropCount: this.dropCount,
       mergeCount: this.mergeCount,
@@ -1919,6 +1978,7 @@ export class TitanDropEngine {
       activeLance: lance && { ...lance, originBodyId: ids.indexOf(lance.originBodyId),
         hitBodyIds: [...lance.hitBodyIds].map(id => ids.indexOf(id)) },
       lanceGraceMs: this.lanceGraceMs,
+      reviveUsed: this.reviveUsed,
       ships,
       savedAt: new Date().toISOString(),
     }
@@ -2017,7 +2077,7 @@ export class TitanDropEngine {
     }
     if (this.carrierEnabled) {
       this.strikeCharges = Number.isSafeInteger(state.strikeCharges) ? Math.max(0, state.strikeCharges) : 0
-      this.carrierCharges = Math.min(3, Math.max(0, Math.floor(Number(state.carrierCharges) || 0)))
+      this.carrierCharges = Math.min(4, Math.max(0, Math.floor(Number(state.carrierCharges) || 0)))
       const action = state.carrierAction
       if (action && action.kind === 'bomb' &&
           [action.x, action.y, action.origin?.x, action.origin?.y, action.elapsed].every(Number.isFinite) &&
@@ -2028,6 +2088,7 @@ export class TitanDropEngine {
       this.carrierCooldown = Math.min(5000, Math.max(0, Number(state.carrierCooldown) || 0))
     }
     this.lanceCharges = Math.max(0, Math.floor(Number(state.lanceCharges) || 0))
+    this.reviveUsed = Boolean(state.reviveUsed)
     // Matter 在续盘时分配新 ID，按存档中的舰船顺序重建未结算的命中关系。
     if (getGameVersion(this.versionId).features.enableTitanWeapons) {
       const bodies = [...this.shipBodies.values()]

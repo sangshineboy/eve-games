@@ -5,8 +5,17 @@ export const BOMB_DAMAGE = 150
 
 export const weapons = {
   single: { name:'单体末日', color:'#ff819e', hint:'请瞄准旗舰及以上的舰船' },
-  strike: { name:'定点击毁', color:'#67e8f9', hint:'请瞄准战列及以下的舰船' },
+  strike: { name:'定点击毁', color:'#67e8f9', hint:'请瞄准战列及以下的舰船（5/10/20次可无畏炸弹秒杀小旗舰/大航/泰坦）' },
   bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'秒杀巡洋及以下，重创战巡/战列' },
+}
+
+/** 定点击毁单次消耗：常规船 1 次；无畏炸弹秒杀小旗舰 5 次、大航 10 次、泰坦 20 次 */
+export function strikeCost(body) {
+  const tier = body?.plugin?.shipTier ?? 0
+  if (tier >= 10) return 20
+  if (tier === 9) return 10
+  if (tier === 8) return 5
+  return 1
 }
 
 export function carrierOrigin(game) {
@@ -25,7 +34,7 @@ export function singleDamage(body) {
 
 export function strikeTarget(game, point) {
   for (const body of game.shipBodies.values()) {
-    if ((body.plugin.shipTier >= CAPITAL_MIN_TIER) !== (point.kind === 'single')) continue
+    if (point.kind === 'single' && body.plugin.shipTier < CAPITAL_MIN_TIER) continue
     const { x, y } = body.position
     if (Math.hypot(point.x - x, point.y - y) <= body.circleRadius) return body
   }
@@ -66,11 +75,35 @@ export function fireCarrier(game, factionId = 'classic') {
       game.lanceCharges--
       game.lanceGraceMs = Math.max(game.lanceGraceMs, SINGLE_DURATION)
     } else {
-      game.strikeCharges--
+      const cost = strikeCost(body)
+      if (game.strikeCharges < cost) return false
+      const isDreadbomb = cost >= 5
+      game.strikeCharges -= cost
       Matter.World.remove(game.matterEngine.world, body)
       game.shipBodies.delete(body.id)
-      game.shakeIntensity = 3
-      game._spawnFireworkBurst(body.position.x, body.position.y, 24, [weapons.strike.color,'#fff','#fb923c'])
+      if (isDreadbomb) {
+        const tierLabel = body.plugin.shipTier >= 10 ? '泰坦' : body.plugin.shipTier === 9 ? '大航' : '小旗舰'
+        game.shakeIntensity = Math.max(game.shakeIntensity, 12)
+        game.flashColor = '#fb923c'
+        game.flashAlpha = Math.max(game.flashAlpha, 0.45)
+        game.shockwaves.push({
+          x: body.position.x,
+          y: body.position.y,
+          radius: 10,
+          maxRadius: body.circleRadius * 2.7,
+          color: '#fb923c',
+          lineWidth: 4.5,
+          life: 0,
+          maxLife: 560,
+        })
+        game._spawnFireworkBurst(body.position.x, body.position.y, 48, ['#fff', '#fde047', '#fb923c', '#38bdf8'])
+        game.bannerText = `无畏炸弹 · 消耗 ${cost} 次秒杀${tierLabel}！`
+        game.bannerMaxMs = game.bannerLifeMs = 1500
+        game.callbacks.onWeaponKill?.()
+      } else {
+        game.shakeIntensity = 3
+        game._spawnFireworkBurst(body.position.x, body.position.y, 24, [weapons.strike.color,'#fff','#fb923c'])
+      }
     }
     game.carrierAim = null
     game._emitStateChange()

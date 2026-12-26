@@ -1388,6 +1388,16 @@ body {
   transform: scale(0.985);
 }
 
+.action-btn--revive {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border-color: rgba(110, 231, 183, 0.72);
+  color: #ecfdf5;
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.32);
+}
+.action-btn--revive:hover {
+  filter: brightness(1.08);
+}
+
 .action-btn--gold {
   background: linear-gradient(90deg, #d97706, #f59e0b 55%, #facc15);
   color: #090d16;
@@ -2531,6 +2541,7 @@ html[data-theme='light'] .record-poster-btn {
   gap: 6px;
 }
 .weapon-row--bottom {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -2540,7 +2551,7 @@ html[data-theme='light'] .record-poster-btn {
 }
 .weapon-slot[hidden] { display: none; }
 .titan-dropdown {
-  position: relative;
+  position: static;
 }
 .titan-menu-trigger {
   --lance-primary: #facc15;
@@ -2560,7 +2571,7 @@ html[data-theme='light'] .record-poster-btn {
   bottom: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(296px, calc(100vw - 24px));
+  width: min(312px, calc(100vw - 24px));
   padding: 8px;
   border-radius: 14px;
   border: 1px solid rgba(250, 204, 21, 0.45);

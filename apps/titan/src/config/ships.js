@@ -61,9 +61,10 @@ export const GAME_CONFIG = {
   /** 玻色力场扇形锥体半张角（弧度，25° 即全角 50°）与有效射程 */
   BOSON_HALF_ANGLE: (25 * Math.PI) / 180,
   BOSON_RANGE: 440,
-  /** 玻色力场伤害：对旗舰毁灭级高伤，对小船伤害很低 */
+  /** 玻色力场伤害：小旗舰 2 发（300）、大航 4 发（225）、泰坦免疫（0），小船低伤（35） */
   BOSON_SUBCAP_DAMAGE: 35,
-  BOSON_CAPITAL_DAMAGE: 1000,
+  BOSON_CAPITAL_DAMAGE: 300,
+  BOSON_SUPERCARRIER_DAMAGE: 225,
   /** 扫射末日（Reaper 扇形横扫长枪）充能 / 横扫 / 消散时长（毫秒） */
   REAPER_CHARGE_MS: 520,
   REAPER_SWEEP_MS: 1350,

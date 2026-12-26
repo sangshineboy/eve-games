@@ -260,6 +260,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
 
   it('舰船血量与双末日克制：长枪秒小船/轻伤旗舰，玻色力场重创秒旗舰/轻伤小船', () => {
     const engine = new TitanDropEngine({ rng: () => 0.3 })
+    const titanForBoson = engine.spawnShipBody(TITAN_TIER, 210, 210, { isFromMerge: true })
+    titanForBoson.isStatic = true
     const titan = engine.spawnShipBody(TITAN_TIER, 210, 520, { isFromMerge: true })
     titan.isStatic = true
 
@@ -283,7 +285,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     for (let i = 0; i < 45; i++) engine.step(40)
     expect(engine.activeLance).toBeNull()
 
-    // 2. 玻色力场测试：放 1 艘满血大航（900 HP）和 1 艘满血护卫舰（80 HP）在扇区内
+    // 2. 玻色力场测试：放 1 艘满血大航（900 HP）和 1 艘满血护卫舰（80 HP）在扇区内（上方还有 titanForBoson）
+    const titanHpBeforeBoson = titanForBoson.plugin.hp
     const superForBoson = engine.spawnShipBody(9, 250, 320, { isFromMerge: true })
     const subForBoson = engine.spawnShipBody(3, 185, 290, { isFromMerge: true })
     superForBoson.isStatic = true
@@ -293,9 +296,15 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     for (let i = 0; i < 20; i++) engine.step(35)
     expect(engine.shipBodies.has(superForBoson.id)).toBe(true)
     for (let i = 0; i < 45; i++) engine.step(35)
-    // 玻色 1000 伤害直接秒杀满血大航（900 HP）与残血小旗舰（450 HP）；小船仅扣 35 血存活（剩余 45 HP）
-    expect(engine.shipBodies.has(superForBoson.id)).toBe(false)
-    expect(engine.shipBodies.has(capForLance.id)).toBe(false)
+    // 玻色：小旗舰 300 伤（2 发击毁，此处剩余 450 -> 150 HP）、大航 225 伤（4 发击毁，900 -> 675 HP）、泰坦免疫（血量不变）、小船 35 伤
+    expect(engine.shipBodies.has(capForLance.id)).toBe(true)
+    expect(capForLance.plugin.hp).toBe(
+      SHIPS[8].maxHp - GAME_CONFIG.LANCE_CAPITAL_DAMAGE - GAME_CONFIG.BOSON_CAPITAL_DAMAGE
+    )
+    expect(engine.shipBodies.has(superForBoson.id)).toBe(true)
+    expect(superForBoson.plugin.hp).toBe(SHIPS[9].maxHp - GAME_CONFIG.BOSON_SUPERCARRIER_DAMAGE)
+    expect(engine.shipBodies.has(titanForBoson.id)).toBe(true)
+    expect(titanForBoson.plugin.hp).toBe(titanHpBeforeBoson)
     expect(engine.shipBodies.has(subForBoson.id)).toBe(true)
     expect(subForBoson.plugin.hp).toBe(SHIPS[3].maxHp - GAME_CONFIG.BOSON_SUBCAP_DAMAGE)
   })
@@ -1114,4 +1123,41 @@ it('双泰坦融合爆炸按三阶段推进：记录双舰坐标、610ms 触发�
   // 继续推进至 2100ms 结束后自动清理
   for (let i = 0; i < 80; i++) engine.step(20)
   expect(engine.titanFusions).toHaveLength(0)
+})
+
+it('战败后分享复活每局仅限 1 次，清理顶部常规船并持久化复活已用标记，满编胜利不可复活', () => {
+  const engine = new TitanDropEngine({ versionId: '2.1', rng: () => 0.5 })
+  const topSubcap = engine.spawnShipBody(3, 210, GAME_CONFIG.DANGER_LINE_Y + 10, { isFromMerge: true })
+  const bottomSubcap = engine.spawnShipBody(3, 210, 540, { isFromMerge: true })
+  const topCapital = engine.spawnShipBody(8, 120, GAME_CONFIG.DANGER_LINE_Y + 60, { isFromMerge: true })
+  topSubcap.isStatic = true
+  engine.dropCount = 3
+
+  engine.triggerGameOver()
+  expect(engine.isGameOver).toBe(true)
+  expect(engine.getSummary().reviveUsed).toBe(false)
+
+  // 第一次复活成功：清掉顶部常规船，保留底部舰船与旗舰，并开启 3.5s 豁免
+  expect(engine.revive()).toBe(true)
+  expect(engine.isGameOver).toBe(false)
+  expect(engine.reviveUsed).toBe(true)
+  expect(engine.shakeGraceMs).toBeGreaterThanOrEqual(3500)
+  expect(engine.shipBodies.has(topSubcap.id)).toBe(false)
+  expect(engine.shipBodies.has(bottomSubcap.id)).toBe(true)
+  expect(engine.shipBodies.has(topCapital.id)).toBe(true)
+
+  // 存档恢复保留 reviveUsed=true，无法靠刷新白嫖第二次复活
+  const restored = new TitanDropEngine({ versionId: '2.1' })
+  expect(restored.importSaveState(engine.exportSaveState())).toBe(true)
+  expect(restored.reviveUsed).toBe(true)
+  restored.triggerGameOver()
+  expect(restored.revive()).toBe(false)
+  expect(restored.isGameOver).toBe(true)
+
+  // 256 艘满编胜利不可复活
+  const winner = new TitanDropEngine({ versionId: '2.1' })
+  winner.titanCount = 256
+  winner.triggerGameOver()
+  expect(winner.fleetFull).toBe(true)
+  expect(winner.revive()).toBe(false)
 })

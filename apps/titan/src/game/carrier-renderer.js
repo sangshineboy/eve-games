@@ -1,4 +1,4 @@
-import { singleDamage, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
+import { singleDamage, strikeCost, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
 
 const tau = 2*Math.PI
 function ring(ctx,p,r,fill=false) {
@@ -85,11 +85,13 @@ export function drawCarrier(ctx,game,now) {
     const target = strikeTarget(game,a)
     const center = target?.position ?? a
     const r = target ? target.circleRadius + 4 : 12
+    const cost = target && a.kind === 'strike' ? strikeCost(target) : 1
+    const canAfford = !target || a.kind !== 'strike' || game.strikeCharges >= cost
     ctx.save()
     ctx.lineWidth = 2
-    ctx.strokeStyle = target ? '#67e8f9' : '#ff9386'
-    ctx.fillStyle = '#22d3ee33'
-    ring(ctx,center,r,Boolean(target))
+    ctx.strokeStyle = target && canAfford ? (cost >= 5 ? '#facc15' : '#67e8f9') : '#ff9386'
+    ctx.fillStyle = cost >= 5 && canAfford ? '#facc1533' : '#22d3ee33'
+    ring(ctx,center,r,Boolean(target && canAfford))
     if (target && a.kind === 'single') {
       const hits = Math.ceil(target.plugin.hp / singleDamage(target))
       ctx.fillStyle = '#140c1bee'
@@ -99,6 +101,16 @@ export function drawCarrier(ctx,game,now) {
       ctx.textBaseline = 'middle'
       ctx.font = 'bold 14px sans-serif'
       ctx.fillText('还需 ' + hits + ' 发',center.x,center.y)
+    } else if (target && a.kind === 'strike' && cost >= 5) {
+      const label = canAfford ? `无畏炸弹 -${cost}` : `需 ${cost} 次`
+      const boxW = canAfford ? 96 : 64
+      ctx.fillStyle = canAfford ? '#1c1204ee' : '#2a0a0aee'
+      ctx.fillRect(center.x - boxW / 2, center.y - 12, boxW, 24)
+      ctx.fillStyle = canAfford ? '#fde047' : '#fca5a5'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 13px sans-serif'
+      ctx.fillText(label, center.x, center.y)
     }
     ctx.translate(center.x,center.y)
     for (let i=0; i<4; i++) {

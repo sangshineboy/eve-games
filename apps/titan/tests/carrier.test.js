@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { TitanDropEngine } from '../src/game/engine.js'
 import { aimCarrier, fireCarrier, targets, tickCarrier } from '../src/game/carrier.js'
 
@@ -13,13 +13,13 @@ function setup() {
 describe('超级航母武器', () => {
   it.each(['1.0', '2.1'])('v%s 的大航合成奖励和充能上限', versionId => {
     const game = new TitanDropEngine({ versionId })
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const a = game.spawnShipBody(8, 100, 420)
       const b = game.spawnShipBody(8, 210, 420)
       game._pendingMergePairs.push([a,b])
       game._processPendingMerges()
     }
-    expect(game.carrierCharges).toBe(versionId === '2.1' ? 3 : 0)
+    expect(game.carrierCharges).toBe(versionId === '2.1' ? 4 : 0)
     expect(aimCarrier(game,'bomb',210,420)).toBe(versionId === '2.1')
   })
 
@@ -108,6 +108,33 @@ it.each(['1.0','2.1'])('v%s 小旗舰合成、续盘与定点击毁边界', vers
   expect(aimCarrier(resumed,'strike',60,250)).toBe(false)
 })
 
+it.each([
+  [8, 5, '小旗舰'],
+  [9, 10, '大航'],
+  [10, 20, '泰坦'],
+])('无畏炸弹：消耗 %i 个定点击毁秒杀 Lv.%i %s，次数不足时拒绝且不扣次数', (tier, cost) => {
+  const onKill = vi.fn()
+  const game = new TitanDropEngine({ versionId: '2.1', onWeaponKill: onKill })
+  game.dropCount = 2
+  const target = game.spawnShipBody(tier, 210, 420)
+
+  // 差 1 次时不可发射且不扣次数
+  game.strikeCharges = cost - 1
+  expect(aimCarrier(game, 'strike', 210, 420)).toBe(true)
+  expect(fireCarrier(game)).toBe(false)
+  expect(game.strikeCharges).toBe(cost - 1)
+  expect(game.shipBodies.has(target.id)).toBe(true)
+
+  // 攒够 5 / 10 / 20 次时发动无畏炸弹直接秒杀并扣除对应次数
+  game.strikeCharges = cost + 2
+  expect(aimCarrier(game, 'strike', 210, 420)).toBe(true)
+  expect(fireCarrier(game)).toBe(true)
+  expect(game.shipBodies.has(target.id)).toBe(false)
+  expect(game.strikeCharges).toBe(2)
+  expect(game.bannerText).toContain('无畏炸弹')
+  expect(onKill).toHaveBeenCalledTimes(1)
+})
+
 it.each([[8,1,600],[9,2,450],[10,4,350]])('单体末日击毁 Lv.%i 需要 %i 发，续盘保留伤害', (tier,hits,damage) => {
   let game = new TitanDropEngine({versionId:'2.1'})
   game.dropCount = 5
@@ -167,6 +194,7 @@ it.each(['single','lance','boson','reaper'])('%s 命中后续盘只在动画结�
   const tier = kind === 'lance' || kind === 'reaper' ? 3 : 8
   const target = game.spawnShipBody(tier,210,260)
   target.isStatic = true
+  if (kind === 'boson') target.plugin.hp = 300
   game.lanceCharges = 1
   if (kind === 'single') {
     aimCarrier(game,kind,210,260)

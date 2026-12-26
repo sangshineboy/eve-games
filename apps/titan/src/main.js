@@ -1,4 +1,4 @@
-import { strikeTarget, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
+import { strikeCost, strikeTarget, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -111,6 +111,8 @@ const els = {
   shakeRowGtfo: $('shake-row-gtfo'),
   shakeRowTitan: $('shake-row-titan'),
   btnShake: $('btn-shake'),
+  strikeWeaponIcon: $('strike-weapon-icon'),
+  bombWeaponIcon: $('bomb-weapon-icon'),
   shakeWeaponIcon: $('shake-weapon-icon'),
   shakeBtnText: $('shake-btn-text'),
   btnTitanMenu: $('btn-titan-menu'),
@@ -148,6 +150,7 @@ const els = {
   kmScore: $('km-score'),
   kmBest: $('km-best'),
   kmNewRecord: $('km-new-record'),
+  btnShareRevive: $('btn-share-revive'),
   btnCopyShare: $('btn-copy-share'),
   kmShareFallback: $('km-share-fallback'),
   kmShareTextarea: $('km-share-textarea'),
@@ -562,7 +565,7 @@ function syncHud(snapshot) {
     activeVersionId === '2.1'
       ? `${snapshot.titanCount} / ${TITAN_FLEET_LIMIT}`
       : `${snapshot.titanCount} 艘`
-  els.hudShipCount.textContent = `在场 ${snapshot.shipCount} 艘`
+  els.hudShipCount.textContent = `总舰船 ${snapshot.shipCount} 艘`
 
   const nextShip = getFactionShipConfig(snapshot.nextTier, activeFactionId)
   const nextImgUrl = renderShipIconDataUrl(snapshot.nextTier, 64, activeFactionId)
@@ -586,7 +589,13 @@ function syncHud(snapshot) {
     }
     const speedPct = Math.round((snapshot.targetTimeScale ?? snapshot.timeScale ?? 1) * 100)
     els.tidiReason.textContent =
-      pct <= 10 ? `子弹时间 ${speedPct}%` : `物理流速 ${speedPct}%`
+      snapshot.dangerStatus === 'breach'
+        ? `越线临界 · 流速 ${speedPct}%`
+        : snapshot.tidiReason === '船体濒临警戒线'
+          ? `濒临警戒 · 流速 ${speedPct}%`
+          : pct <= 10
+            ? `子弹时间 ${speedPct}%`
+            : `物理流速 ${speedPct}%`
   }
 
   // 容器低结构呼吸边框
@@ -758,6 +767,9 @@ function openKillmailModal(summary) {
   els.kmBest.textContent = `${record.bestTitans} 艘泰坦 · ${formatIsk(record.bestScore)}`
   els.kmNewRecord.hidden = !(isNewScoreRecord || isNewTitanRecord)
   if (els.kmShareFallback) els.kmShareFallback.hidden = true
+  if (els.btnShareRevive) {
+    els.btnShareRevive.hidden = Boolean(summary.fleetFull || summary.reviveUsed)
+  }
   els.btnSavePoster.textContent = summary.fleetFull ? '🏆 保存满编纪念图' : '🖼️ 保存战损图'
   els.btnPlayAgain.textContent = summary.fleetFull
     ? '↺ 再来一局（开启新舰队）'
@@ -1010,11 +1022,17 @@ function bindCanvasPointerControls() {
     if (aiming) {
       const aimPrompt =
         kind === 'strike'
-          ? ' · 请瞄准战列及以下的舰船'
+          ? engine.strikeCharges >= 5
+            ? ' · 常规船 1 次 / 无畏炸弹秒旗舰 5·10·20 次'
+            : ' · 请瞄准战列及以下的舰船'
           : kind === 'single'
             ? ' · 请瞄准旗舰及以上的舰船'
             : ' · 请瞄准'
-      const label = (weapons[kind]?.name || names[kind]) + (selected ? ' · 可调整' : aimPrompt)
+      const strikeSelectedLabel =
+        kind === 'strike' && target && strikeCost(target) >= 5
+          ? `无畏炸弹 · 消耗 ${strikeCost(target)} 次秒杀旗舰`
+          : (weapons[kind]?.name || names[kind]) + ' · 可调整'
+      const label = selected ? strikeSelectedLabel : (weapons[kind]?.name || names[kind]) + aimPrompt
       if ($('aim-label').textContent !== label) $('aim-label').textContent = label
       confirm.disabled = !selected || activePointerId !== null
     }
@@ -1142,8 +1160,16 @@ function bindCanvasPointerControls() {
       selected = insideCanvas
       if (selected && (gesture === 'strike' || gesture === 'single')) {
         target = strikeTarget(engine,engine.carrierAim)
-        selected = Boolean(target)
-        if (!selected) showToast(weapons[gesture].hint, 1300)
+        if (!target) {
+          selected = false
+          showToast(weapons[gesture].hint, 1300)
+        } else if (gesture === 'strike' && engine.strikeCharges < strikeCost(target)) {
+          const need = strikeCost(target)
+          selected = false
+          showToast(`💣 无畏炸弹秒杀该旗舰需 ${need} 次定点击毁（当前仅 ${engine.strikeCharges} 次）`, 1800)
+        } else {
+          selected = true
+        }
       }
       syncWeaponAim()
       return
@@ -1376,6 +1402,38 @@ function bindUiEvents() {
     })
   }
 
+  // 定点击毁 / 无畏炸弹官方图标（TypeID 21096 诱导力场发生器）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
+  if (els.strikeWeaponIcon) {
+    const strikeIconUrls = [
+      'https://image.evepc.163.com/Type/21096_64.png',
+      'https://images.evetech.net/types/21096/icon?size=64',
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230b1b3a' stroke='%2367e8f9' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffffff'/%3E%3C/svg%3E",
+    ]
+    let strikeIconIdx = 0
+    els.strikeWeaponIcon.addEventListener('error', () => {
+      strikeIconIdx += 1
+      if (strikeIconIdx < strikeIconUrls.length) {
+        els.strikeWeaponIcon.src = strikeIconUrls[strikeIconIdx]
+      }
+    })
+  }
+
+  // 铁骑轰炸官方图标（TypeID 40562）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
+  if (els.bombWeaponIcon) {
+    const bombIconUrls = [
+      'https://image.evepc.163.com/Type/40562_64.png',
+      'https://images.evetech.net/types/40562/icon?size=64',
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23112035' stroke='%23ffcf58' stroke-width='2'/%3E%3Cpath d='M16 6 L22 22 L16 18 L10 22 Z' fill='%23ffcf58'/%3E%3C/svg%3E",
+    ]
+    let bombIconIdx = 0
+    els.bombWeaponIcon.addEventListener('error', () => {
+      bombIconIdx += 1
+      if (bombIconIdx < bombIconUrls.length) {
+        els.bombWeaponIcon.src = bombIconUrls[bombIconIdx]
+      }
+    })
+  }
+
   // 末日武器官方图标（TypeID 40634 引力传输力场振荡器）国服 ⇄ 欧服 ⇄ 内置矢量兜底回退
   if (els.shakeWeaponIcon) {
     const weaponIconUrls = [
@@ -1466,12 +1524,12 @@ function bindUiEvents() {
     const reaperLabel = getFactionReaperConfig(activeFactionId).name.replace(/^「[^」]+」/, '')
     const map = {
       strike: {
-        title: '定点击毁 · 小旗舰技能',
-        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。瞄准任意 Lv.0～7 战列及以下舰船直接击毁（不计分），点空或选中旗舰不扣次数。',
+        title: '定点击毁 · 小旗舰技能（含无畏炸弹）',
+        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。消耗 1 次可秒杀任意 Lv.0～7 战列及以下舰船；攒够 5 / 10 / 20 次可直接发动无畏炸弹秒杀小旗舰 / 大航 / 泰坦（不计分）。',
       },
       bomb: {
         title: '铁骑轰炸 · 大航技能',
-        desc: '每合成 1 艘大航（Lv.9）充能 1 次（上限 3 次，冷却 5 秒），无需母舰在场。6 枚导弹秒杀范围内 Lv.0～5 巡洋及以下，对 Lv.6 战巡与 Lv.7 战列造成 150 点重创打残，旗舰免疫。',
+        desc: '每合成 1 艘大航（Lv.9）充能 1 次（上限 4 次，冷却 5 秒），无需母舰在场。6 枚导弹秒杀范围内 Lv.0～5 巡洋及以下，对 Lv.6 战巡与 Lv.7 战列造成 150 点重创打残，旗舰免疫。',
       },
       gtfo: {
         title: '引力传输力场振荡器',
@@ -1491,7 +1549,7 @@ function bindUiEvents() {
       },
       boson: {
         title: '玻色力场发生器 · 扇形反旗舰',
-        desc: '释放 50° 时空扭曲扇形波前，专克旗舰（1000 伤，秒杀满血小旗舰/大航、重创泰坦），对常规小船伤害极低（35 伤）。',
+        desc: '释放 50° 时空扭曲扇形波前：满血小旗舰需 2 发（300 伤）、大航需 4 发（225 伤），对泰坦完全无效，对常规小船伤害极低（35 伤）。',
       },
       reaper: {
         title: `${reaperLabel} · 扇形横扫清场`,
@@ -1743,6 +1801,55 @@ function bindUiEvents() {
   })
   els.guideModal.addEventListener('click', (e) => {
     if (e.target === els.guideModal) els.guideModal.hidden = true
+  })
+
+  // 战败结算分享链接复活（每局仅限分享复活 1 次）
+  els.btnShareRevive?.addEventListener('click', async () => {
+    if (!lastSummary || engine.reviveUsed || engine.fleetFull) return
+    sound.playUiClick()
+    const shareUrl = buildChallengeUrl(lastSummary)
+    const shareText = buildShareText({
+      titanCount: lastSummary.titanCount,
+      score: lastSummary.score,
+      maxTier: lastSummary.maxTier,
+      difficultyId: lastSummary.difficultyId,
+      fleetFull: lastSummary.fleetFull,
+      shareUrl,
+    })
+
+    let shared = false
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: '《合成大泰坦》战报挑战',
+          text: shareText,
+          url: shareUrl,
+        })
+        shared = true
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          showToast('已取消分享，完成分享即可激活复活', 2000)
+          return
+        }
+      }
+    }
+    if (!shared) {
+      shared = await copyToClipboard(shareText)
+      if (!shared && els.kmShareFallback && els.kmShareTextarea) {
+        els.kmShareTextarea.value = shareText
+        els.kmShareFallback.hidden = false
+        els.kmShareTextarea.focus()
+        els.kmShareTextarea.select()
+        shared = true
+      }
+    }
+
+    if (shared && engine.revive()) {
+      sound.playTitanFanfare()
+      closeAllModals()
+      persistCurrentRunNow()
+      showToast('🧬 分享成功，已获得本局唯一一次复活机会！顶部拥堵舰船已清理', 3200)
+    }
   })
 
   // 一键复制分级 QQ 群分享文案 + 带参挑战链接
