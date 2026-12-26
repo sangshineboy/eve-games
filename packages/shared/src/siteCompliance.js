@@ -43,13 +43,13 @@ export const SITE_COMPLIANCE = {
 }
 
 /**
- * 《合成大泰坦》B 站宣传视频入口配置
+ * 《合成大泰坦》B 站视频教学入口配置
  * 上传 B 站后，把视频链接填进下方 url（如 'https://www.bilibili.com/video/BVxxxxxxxxxx/'），
  * 游戏大厅卡片、游戏顶栏、图鉴/战术须知、结算弹窗与页脚将自动显示入口；留空时自动隐藏。
  */
 export const TITAN_PROMO_VIDEO = {
   url: 'https://www.bilibili.com/video/BV1xXSJzGEvt/',
-  title: '观看《合成大泰坦》B 站宣传片',
-  shortLabel: '宣传片',
+  title: '观看《合成大泰坦》视频教学',
+  shortLabel: '视频教学',
   subtitle: '1 分钟看懂 11 级旗舰合成、无畏炸弹与四种泰坦末日玩法',
 }
