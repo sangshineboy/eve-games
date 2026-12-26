@@ -1,4 +1,5 @@
 import { drawBlackHole, vortexPose } from './black-hole.js'
+import { drawCynoStrike } from './cyno-dread.js'
 import { drawTitanFusion } from './titan-fusion.js'
 import { drawSingleDoomsday } from './single-doomsday.js'
 import { drawCarrier } from './carrier-renderer.js'
@@ -1145,6 +1146,14 @@ export class GameRenderer {
       const factionId = getActiveFactionId()
       for (const fusion of engine.titanFusions) {
         drawTitanFusion(ctx, fusion, this.dpr, factionId)
+      }
+    }
+
+    // 1.6 定点击毁 / 无畏炸弹：诱导已亮 → N 艘无畏舰进场集火击杀
+    if (engine.cynoStrikes && engine.cynoStrikes.length > 0) {
+      const factionId = getActiveFactionId()
+      for (const strike of engine.cynoStrikes) {
+        drawCynoStrike(ctx, strike, this.dpr, factionId)
       }
     }
 

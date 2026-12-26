@@ -109,9 +109,9 @@ it.each(['1.0','2.0'])('v%s 小旗舰合成、续盘与定点击毁边界', vers
 })
 
 it.each([
-  [8, 5, '小旗舰'],
-  [9, 10, '大航'],
-  [10, 20, '泰坦'],
+  [8, 3, '小旗舰'],
+  [9, 6, '大航'],
+  [10, 10, '泰坦'],
 ])('无畏炸弹：消耗 %i 个定点击毁秒杀 Lv.%i %s，次数不足时拒绝且不扣次数', (tier, cost) => {
   const onKill = vi.fn()
   const game = new TitanDropEngine({ versionId: '2.0', onWeaponKill: onKill })
@@ -125,13 +125,13 @@ it.each([
   expect(game.strikeCharges).toBe(cost - 1)
   expect(game.shipBodies.has(target.id)).toBe(true)
 
-  // 攒够 5 / 10 / 20 次时发动无畏炸弹直接秒杀并扣除对应次数
+  // 攒够 3 / 6 / 10 次时发动无畏进场秒杀并扣除对应次数
   game.strikeCharges = cost + 2
   expect(aimCarrier(game, 'strike', 210, 420)).toBe(true)
   expect(fireCarrier(game)).toBe(true)
   expect(game.shipBodies.has(target.id)).toBe(false)
   expect(game.strikeCharges).toBe(2)
-  expect(game.bannerText).toContain('无畏炸弹')
+  expect(game.bannerText).toContain('无畏进场秒杀')
   expect(onKill).toHaveBeenCalledTimes(1)
 })
 
@@ -139,25 +139,25 @@ it('无畏炸弹消耗按旗舰剩余血量百分比动态递减（向上取整�
   const game = new TitanDropEngine({ versionId: '2.0' })
   game.dropCount = 2
 
-  const cap = game.spawnShipBody(8, 120, 420) // 600 HP -> 50% (300) => ceil(5 * 0.5) = 3
+  const cap = game.spawnShipBody(8, 120, 420) // 600 HP -> 50% (300) => ceil(3 * 0.5) = 2
   cap.plugin.hp = 300
-  const sup = game.spawnShipBody(9, 210, 420) // 900 HP -> 50% (450) => ceil(10 * 0.5) = 5
+  const sup = game.spawnShipBody(9, 210, 420) // 900 HP -> 50% (450) => ceil(6 * 0.5) = 3
   sup.plugin.hp = 450
-  const titan = game.spawnShipBody(10, 310, 420) // 1400 HP -> 50% (700) => ceil(20 * 0.5) = 10
+  const titan = game.spawnShipBody(10, 310, 420) // 1400 HP -> 50% (700) => ceil(10 * 0.5) = 5
   titan.plugin.hp = 700
 
-  game.strikeCharges = 18
+  game.strikeCharges = 10
   expect(aimCarrier(game, 'strike', 120, 420)).toBe(true)
   expect(fireCarrier(game)).toBe(true)
-  expect(game.strikeCharges).toBe(15) // 18 - 3
+  expect(game.strikeCharges).toBe(8) // 10 - 2
 
   expect(aimCarrier(game, 'strike', 210, 420)).toBe(true)
   expect(fireCarrier(game)).toBe(true)
-  expect(game.strikeCharges).toBe(10) // 15 - 5
+  expect(game.strikeCharges).toBe(5) // 8 - 3
 
   expect(aimCarrier(game, 'strike', 310, 420)).toBe(true)
   expect(fireCarrier(game)).toBe(true)
-  expect(game.strikeCharges).toBe(0) // 10 - 10
+  expect(game.strikeCharges).toBe(0) // 5 - 5
 
   // 极残血泰坦（1% HP）最低消耗 1 次
   const lowTitan = game.spawnShipBody(10, 210, 420)
@@ -174,24 +174,24 @@ it('定点击毁支持连续多选（可取消勾选、校验累计次数、确�
   game.dropCount = 2
   const s1 = game.spawnShipBody(3, 100, 420)
   const s2 = game.spawnShipBody(5, 200, 420)
-  const cap = game.spawnShipBody(8, 300, 420) // 600 HP -> 50% (300) => 3 次
+  const cap = game.spawnShipBody(8, 300, 420) // 600 HP -> 50% (300) => 2 次
   cap.plugin.hp = 300
   const s3 = game.spawnShipBody(2, 150, 320)
 
-  game.strikeCharges = 5
+  game.strikeCharges = 4
   expect(aimCarrier(game, 'strike', 100, 420)).toBe(true)
 
-  // 选中 s1(1) + s2(1) + 半血小旗舰(3) = 共 5 次
+  // 选中 s1(1) + s2(1) + 半血小旗舰(2) = 共 4 次
   expect(toggleStrikeSelection(game, s1)).toMatchObject({ ok: true, action: 'added', totalCost: 1 })
   expect(toggleStrikeSelection(game, s2)).toMatchObject({ ok: true, action: 'added', totalCost: 2 })
-  expect(toggleStrikeSelection(game, cap)).toMatchObject({ ok: true, action: 'added', totalCost: 5 })
+  expect(toggleStrikeSelection(game, cap)).toMatchObject({ ok: true, action: 'added', totalCost: 4 })
 
-  // 再选 s3 超出剩余次数（5+1 > 5），应拒绝
+  // 再选 s3 超出剩余次数（4+1 > 4），应拒绝
   expect(toggleStrikeSelection(game, s3)).toMatchObject({ ok: false, reason: 'insufficient', remaining: 0 })
 
   // 再次点击 s2 取消勾选，释放 1 次，即可选中 s3
-  expect(toggleStrikeSelection(game, s2)).toMatchObject({ ok: true, action: 'removed', totalCost: 4 })
-  expect(toggleStrikeSelection(game, s3)).toMatchObject({ ok: true, action: 'added', totalCost: 5 })
+  expect(toggleStrikeSelection(game, s2)).toMatchObject({ ok: true, action: 'removed', totalCost: 3 })
+  expect(toggleStrikeSelection(game, s3)).toMatchObject({ ok: true, action: 'added', totalCost: 4 })
   expect(getStrikeSelection(game).bodies.map((b) => b.id)).toEqual([s1.id, cap.id, s3.id])
 
   // 确认发射：一次性齐射摧毁 s1, cap, s3，保留未选中的 s2
@@ -312,4 +312,50 @@ it('多选目标消失后不会误杀原位置的新舰船', () => {
   expect(fireCarrier(game)).toBe(false)
   expect(game.shipBodies.has(next.id)).toBe(true)
   expect(game.strikeCharges).toBe(3)
+})
+
+it('定点击毁按实际消耗次数进场对应数量无畏舰（经典皮肤混编四大帝国无畏），并在殉爆节点触发爆裂后自动清理', () => {
+  const onKill = vi.fn()
+  const game = new TitanDropEngine({ versionId: '2.0', onWeaponKill: onKill })
+  game.strikeCharges = 12
+  const ship = game.spawnShipBody(5, 210, 420)
+  aimCarrier(game, 'strike', 210, 420)
+  expect(fireCarrier(game, 'classic')).toBe(true)
+  expect(game.shipBodies.has(ship.id)).toBe(false)
+  expect(game.cynoStrikes).toHaveLength(1)
+  expect(game.cynoStrikes[0].dreads).toHaveLength(1)
+  expect(game.cynoStrikes[0].detonated).toBe(false)
+
+  // 推进 1060ms 越过 1040ms 殉爆时刻
+  for (let i = 0; i < 53; i++) game.step(20)
+  expect(game.cynoStrikes[0].detonated).toBe(true)
+  expect(onKill).toHaveBeenCalledTimes(1)
+
+  // 继续推进至 1550ms 动画结束自动清理
+  for (let i = 0; i < 30; i++) game.step(20)
+  expect(game.cynoStrikes).toHaveLength(0)
+
+  // 10 次无畏炸弹秒满血泰坦：经典皮肤进场 10 艘四大帝国混编无畏
+  const titan = game.spawnShipBody(10, 210, 420)
+  aimCarrier(game, 'strike', 210, 420)
+  expect(fireCarrier(game, 'classic')).toBe(true)
+  expect(game.shipBodies.has(titan.id)).toBe(false)
+  expect(game.cynoStrikes[0].dreads).toHaveLength(10)
+  expect(new Set(game.cynoStrikes[0].dreads.map((d) => d.typeId)).size).toBe(4)
+
+  // 四大帝国死对头对应：艾玛↔米玛塔尔，加达里↔盖伦特
+  const rivalCases = [
+    ['amarr', 19722],
+    ['minmatar', 19720],
+    ['caldari', 19724],
+    ['gallente', 19726],
+  ]
+  for (const [factionId, expectedTypeId] of rivalCases) {
+    game.strikeCharges = 1
+    game.cynoStrikes = []
+    game.spawnShipBody(3, 210, 420)
+    aimCarrier(game, 'strike', 210, 420)
+    expect(fireCarrier(game, factionId)).toBe(true)
+    expect(game.cynoStrikes[0].dreads[0].typeId).toBe(expectedTypeId)
+  }
 })

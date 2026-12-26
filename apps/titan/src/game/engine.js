@@ -1,4 +1,5 @@
 import { tickCarrier, weapons, tickSingleShot, SINGLE_DURATION } from './carrier.js'
+import { CYNO_STRIKE_DETONATE_MS } from './cyno-dread.js'
 import { TITAN_FUSION_DETONATE_MS, TITAN_FUSION_DURATION_MS } from './titan-fusion.js'
 /**
  * 《合成大泰坦》核心物理与规则引擎（基于 Matter.js）
@@ -220,6 +221,7 @@ export class TitanDropEngine {
     this.blackHole = null
     /** @type {Array<{ x: number, y: number, shipA: { x: number, y: number, angle: number }, shipB: { x: number, y: number, angle: number }, life: number, maxLife: number, detonated: boolean }>} */
     this.titanFusions = []
+    this.cynoStrikes = []
     /** @type {Array<{ x: number, y: number, vy: number, text: string, color: string, scale: number, life: number, maxLife: number }>} */
     this.floatingTexts = []
     this.flashAlpha = 0
@@ -1955,6 +1957,28 @@ export class TitanDropEngine {
       }
       if (f.life >= f.maxLife) {
         this.titanFusions.splice(i, 1)
+      }
+    }
+    for (let i = this.cynoStrikes.length - 1; i >= 0; i--) {
+      const c = this.cynoStrikes[i]
+      c.life += dt
+      if (!c.detonated && c.life >= CYNO_STRIKE_DETONATE_MS) {
+        c.detonated = true
+        this.shakeIntensity = Math.max(this.shakeIntensity, c.hasCapital ? 12 : 6)
+        this.flashColor = '#fb923c'
+        this.flashAlpha = Math.max(this.flashAlpha, c.hasCapital ? 0.45 : 0.22)
+        for (const t of c.targets) {
+          this._spawnFireworkBurst(
+            t.x,
+            t.y,
+            c.hasCapital ? 42 : 22,
+            ['#ffffff', '#fde047', '#fb923c', '#38bdf8']
+          )
+        }
+        this.callbacks.onWeaponKill?.()
+      }
+      if (c.life >= c.maxLife) {
+        this.cynoStrikes.splice(i, 1)
       }
     }
     if (this.flashAlpha > 0) {

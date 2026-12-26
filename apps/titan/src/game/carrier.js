@@ -1,18 +1,19 @@
 import Matter from 'matter-js'
 import { GAME_CONFIG, CAPITAL_MIN_TIER } from '../config/ships.js'
+import { CYNO_STRIKE_DURATION_MS, computeDreadPositions } from './cyno-dread.js'
 
 export const BOMB_DAMAGE = 150
 
 export const weapons = {
   single: { name:'单体末日', color:'#ff819e', hint:'请瞄准旗舰及以上的舰船' },
-  strike: { name:'定点击毁', color:'#67e8f9', hint:'请瞄准战列及以下的舰船（5/10/20次可无畏炸弹秒杀小旗舰/大航/泰坦）' },
+  strike: { name:'定点击毁', color:'#67e8f9', hint:'请瞄准战列及以下的舰船（满血小旗舰3/大航6/泰坦10次可点诱导叫无畏进场秒杀）' },
   bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'秒杀巡洋及以下，重创战巡/战列' },
 }
 
-/** 定点击毁单次消耗：常规船 1 次；无畏炸弹秒杀旗舰按满血 5/10/20 次 × 当前血量百分比向上取整（最低 1 次） */
+/** 定点击毁单次消耗：常规船 1 次；无畏炸弹秒杀旗舰按满血 3/6/10 次 × 当前血量百分比向上取整（最低 1 次） */
 export function strikeCost(body) {
   const tier = body?.plugin?.shipTier ?? 0
-  const baseCost = tier >= 10 ? 20 : tier === 9 ? 10 : tier === 8 ? 5 : 1
+  const baseCost = tier >= 10 ? 10 : tier === 9 ? 6 : tier === 8 ? 3 : 1
   if (baseCost === 1) return 1
   const maxHp = body?.plugin?.maxHp || 0
   const hp = typeof body?.plugin?.hp === 'number' ? body.plugin.hp : maxHp
@@ -151,44 +152,65 @@ export function fireCarrier(game, factionId = 'classic') {
 
     let dreadbombCount = 0
     let highestCapitalTier = 0
+    const struckTargets = []
     for (const body of targetsToKill) {
       if (!game.shipBodies.has(body.id)) continue
       const isDreadbomb = body.plugin.shipTier >= CAPITAL_MIN_TIER
+      struckTargets.push({
+        x: body.position.x,
+        y: body.position.y,
+        radius: body.circleRadius || 24,
+        tier: body.plugin.shipTier,
+        angle: body.angle || 0,
+      })
       Matter.World.remove(game.matterEngine.world, body)
       game.shipBodies.delete(body.id)
       if (isDreadbomb) {
         dreadbombCount += 1
         if (body.plugin.shipTier > highestCapitalTier) highestCapitalTier = body.plugin.shipTier
-        game.shakeIntensity = Math.max(game.shakeIntensity, 12)
-        game.flashColor = '#fb923c'
-        game.flashAlpha = Math.max(game.flashAlpha, 0.45)
         game.shockwaves.push({
           x: body.position.x,
           y: body.position.y,
           radius: 10,
-          maxRadius: body.circleRadius * 2.7,
-          color: '#fb923c',
-          lineWidth: 4.5,
+          maxRadius: body.circleRadius * 2.5,
+          color: '#38bdf8',
+          lineWidth: 3.6,
           life: 0,
-          maxLife: 560,
+          maxLife: 460,
         })
-        game._spawnFireworkBurst(body.position.x, body.position.y, 48, ['#fff', '#fde047', '#fb923c', '#38bdf8'])
-      } else {
-        game.shakeIntensity = Math.max(game.shakeIntensity, 3)
-        game._spawnFireworkBurst(body.position.x, body.position.y, 24, [weapons.strike.color, '#fff', '#fb923c'])
       }
+    }
+    if (struckTargets.length > 0) {
+      const cx = struckTargets.reduce((s, t) => s + t.x, 0) / struckTargets.length
+      const cy = struckTargets.reduce((s, t) => s + t.y, 0) / struckTargets.length
+      const maxR = Math.max(...struckTargets.map((t) => t.radius))
+      game.cynoStrikes ??= []
+      game.cynoStrikes.push({
+        cx,
+        cy,
+        targets: struckTargets,
+        dreads: computeDreadPositions(cx, cy, maxR, totalCost, factionId),
+        hasCapital: dreadbombCount > 0,
+        detonated: false,
+        life: 0,
+        maxLife: CYNO_STRIKE_DURATION_MS,
+      })
+      game.shakeIntensity = Math.max(game.shakeIntensity, 4)
     }
     if (dreadbombCount > 0) {
       const tierLabel = highestCapitalTier >= 10 ? '泰坦' : highestCapitalTier === 9 ? '大航' : '小旗舰'
       game.bannerText =
         targetsToKill.length > 1
-          ? `无畏炸弹齐射 · 消耗 ${totalCost} 次击毁 ${targetsToKill.length} 艘舰船！`
-          : `无畏炸弹 · 消耗 ${totalCost} 次秒杀${tierLabel}！`
-      game.bannerMaxMs = game.bannerLifeMs = 1500
+          ? `诱导点亮！${totalCost} 艘无畏进场击毁 ${targetsToKill.length} 艘舰船！`
+          : `诱导点亮！${totalCost} 艘无畏进场秒杀${tierLabel}！`
+      game.bannerMaxMs = game.bannerLifeMs = 1700
       game.callbacks.onWeaponKill?.()
-    } else if (targetsToKill.length > 1) {
-      game.bannerText = `定点击毁齐射 · 已击毁 ${targetsToKill.length} 艘舰船`
-      game.bannerMaxMs = game.bannerLifeMs = 1300
+    } else {
+      game.bannerText =
+        targetsToKill.length > 1
+          ? `诱导已亮 · ${totalCost} 艘无畏进场集火击毁 ${targetsToKill.length} 艘舰船`
+          : `诱导已亮 · ${totalCost} 艘无畏进场集火击杀！`
+      game.bannerMaxMs = game.bannerLifeMs = 1500
     }
     game.carrierAim = null
     game._emitStateChange()

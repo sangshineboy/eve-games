@@ -993,7 +993,7 @@ function bindCanvasPointerControls() {
     btn.style.setProperty('--weapon', weapons[kind].color)
     btn.title =
       kind === 'strike'
-        ? '定点击毁：支持连续多选一并击毁（常规船 1 次；旗舰按剩余血量百分比发动无畏炸弹 5/10/20 次）'
+        ? '定点击毁：支持连续多选一并击毁（常规船 1 次；旗舰按剩余血量百分比发动无畏炸弹，满血小旗舰3/大航6/泰坦10次）'
         : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，冷却 5 秒），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
     btn.onclick = () => {
       sound.unlock()
@@ -1033,8 +1033,8 @@ function bindCanvasPointerControls() {
         selected = bodies.length > 0
         const label = selected
           ? `定点击毁 · 已选 ${bodies.length} 艘（消耗 ${totalCost}/${engine.strikeCharges} 次，可继续多选）`
-          : engine.strikeCharges >= 5
-            ? '定点击毁 · 可连续点选多艘舰船（常规 1 次 / 无畏炸弹秒旗舰）'
+          : engine.strikeCharges >= 3
+            ? '定点击毁 · 可连续点选多艘舰船（常规 1 次 / 满血小旗舰3/大航6/泰坦10次无畏进场）'
             : '定点击毁 · 可连续点选多艘常规船（再点取消）'
         if ($('aim-label').textContent !== label) $('aim-label').textContent = label
         confirm.disabled = !selected || activePointerId !== null
@@ -1599,7 +1599,7 @@ function bindUiEvents() {
     const map = {
       strike: {
         title: '定点击毁 · 支持多选与无畏炸弹',
-        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。瞄准时可连续点选多艘舰船一并齐射（再点可取消）：常规船 1 次，旗舰按剩余血量百分比动态计算无畏炸弹消耗（满血 5 / 10 / 20 次，最低 1 次，不计分）。',
+        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。瞄准时可连续点选多艘舰船一并齐射（再点可取消）：常规船 1 次，旗舰按剩余血量百分比动态计算无畏炸弹消耗（满血小旗舰3/大航6/泰坦10次，最低 1 次，不计分）。',
       },
       bomb: {
         title: '铁骑轰炸 · 大航技能',
