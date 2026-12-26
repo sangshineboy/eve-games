@@ -416,6 +416,73 @@ body {
   margin-top: 10px;
 }
 
+/* 图鉴内：B 站宣传片 + 关注作者双列并排入口 */
+.guide-bili-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.guide-bili-grid .bili-video-card--compact {
+  margin-top: 0;
+  padding: 8px 9px;
+  gap: 7px;
+  min-width: 0;
+}
+
+.guide-bili-grid .bili-video-card__badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.guide-bili-grid .bili-video-card__title {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-bili-grid .bili-video-card__sub {
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bili-video-card__arrow {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fb7299;
+}
+
+.guide-author__icon {
+  position: relative;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(251, 114, 153, 0.72);
+  box-shadow: 0 2px 8px rgba(251, 114, 153, 0.28);
+}
+
+.guide-author__bili-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fb7299;
+  color: #ffffff;
+  border: 1.5px solid #0b1224;
+}
+
 .bili-video-card__badge {
   flex-shrink: 0;
   width: 32px;
@@ -2641,6 +2708,10 @@ html[data-theme='light'] .bili-video-card:hover {
 
 html[data-theme='light'] .bili-video-card__title {
   color: #9d174d;
+}
+
+html[data-theme='light'] .guide-author__bili-dot {
+  border-color: #ffffff;
 }
 
 html[data-theme='light'] .footer-link--bili {

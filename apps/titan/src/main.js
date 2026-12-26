@@ -2357,14 +2357,18 @@ function bindUiEvents() {
     if (e.target === els.posterModal) closePosterModal()
   })
 
-  // 结算弹窗「关注 B 站作者」卡片：手机端优先直唤哔哩哔哩 App，未安装/被拦截时自动回退网页版
-  els.kmBilibiliLink?.addEventListener('click', (e) => {
-    sound.playUiClick()
-    if (!isMobileUserAgent()) return
-    e.preventDefault()
-    showToast('📺 正在唤起哔哩哔哩 App…', 2000)
-    launchBilibiliSpace(BILIBILI_AUTHOR_UID)
-  })
+  // 结算弹窗 & 图鉴内「关注 B 站作者」卡片：手机端优先直唤哔哩哔哩 App，未安装/被拦截时自动回退网页版
+  const bindAuthorBiliClick = (el) => {
+    el?.addEventListener('click', (e) => {
+      sound.playUiClick()
+      if (!isMobileUserAgent()) return
+      e.preventDefault()
+      showToast('📺 正在唤起哔哩哔哩 App…', 2000)
+      launchBilibiliSpace(BILIBILI_AUTHOR_UID)
+    })
+  }
+  bindAuthorBiliClick(els.kmBilibiliLink)
+  document.querySelectorAll('[data-bili-author-link]').forEach(bindAuthorBiliClick)
 
   // 站群标准页脚链接与弹窗绑定
   if (els.footerGithub) els.footerGithub.href = SITE_COMPLIANCE.githubRepoUrl
