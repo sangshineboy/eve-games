@@ -83,6 +83,7 @@ export function vortexPose(hole, position, angle, index, entering) {
     : (phase - 0.52 - delay) / 0.36))
   const ease = t * t * (3 - 2 * t)
   const distance = entering ? 1 - ease : ease
+  if (distance >= 1) return { x: position.x, y: position.y, angle, scale: 1 }
   const dx = position.x - hole.x
   const dy = position.y - hole.y
   const spin = (entering ? 1 : -1) * (1 - distance) ** 2 * 4.4

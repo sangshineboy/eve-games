@@ -1,10 +1,12 @@
 import Matter from 'matter-js'
 import { GAME_CONFIG, CAPITAL_MIN_TIER } from '../config/ships.js'
 
+export const BOMB_DAMAGE = 150
+
 export const weapons = {
-  single: { name:'单体末日', color:'#ff819e', hint:'点选小旗舰、大航或泰坦' },
-  strike: { name:'定点击毁', color:'#67e8f9', hint:'选择一艘战列舰或更小的舰船' },
-  bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'清除小船' },
+  single: { name:'单体末日', color:'#ff819e', hint:'请瞄准旗舰及以上的舰船' },
+  strike: { name:'定点击毁', color:'#67e8f9', hint:'请瞄准战列及以下的舰船' },
+  bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'秒杀巡洋及以下，重创战巡/战列' },
 }
 
 export function carrierOrigin(game) {
@@ -42,7 +44,7 @@ export function aimCarrier(game, kind, x, y) {
     game.carrierAim = {kind, x, y}
     return true
   }
-  if (!game.carrierCharges || game.carrierCooldown || !carrierOrigin(game)) return false
+  if (!game.carrierCharges || game.carrierCooldown) return false
   game.carrierAim = {kind, x: Math.max(0, Math.min(GAME_CONFIG.WORLD_WIDTH,x)),
     y: Math.max(0, Math.min(GAME_CONFIG.WORLD_HEIGHT,y))}
   return true
@@ -74,7 +76,11 @@ export function fireCarrier(game, factionId = 'classic') {
     game._emitStateChange()
     return true
   }
-  game.carrierAction = {...aim, origin:{...carrierOrigin(game).position}, elapsed:0, impacts:0}
+  const launchOrigin = carrierOrigin(game)?.position || {
+    x: GAME_CONFIG.WORLD_WIDTH / 2,
+    y: GAME_CONFIG.WORLD_HEIGHT + 28,
+  }
+  game.carrierAction = {...aim, origin:{...launchOrigin}, elapsed:0, launches:0, impacts:0}
   game.carrierAim = null
   game.carrierCooldown = 5000
   game.carrierCharges--
@@ -82,16 +88,17 @@ export function fireCarrier(game, factionId = 'classic') {
   return true
 }
 
-// 同一套范围规则用于瞄准预览和物理结算。
+// 同一套范围规则用于瞄准预览和物理结算（涵盖巡洋及以下秒杀 + 战巡/战列重创，旗舰免疫）。
 export function targets(game, action) {
   const {kind,x,y} = action
   const bodies = [...game.shipBodies.values()].filter(b =>
-    b.plugin.shipTier < 5 &&
+    b.plugin.shipTier < CAPITAL_MIN_TIER &&
     Math.hypot(b.position.x-x,b.position.y-y) <= weapons[kind].radius)
   return bodies
 }
 
 export const impactTime = i => 800 + i*145
+export const launchTime = i => impactTime(i) - 300
 export function impactPoint(a,i) {
   const angle = i%3 * Math.PI*2/3 + (i>=3 ? Math.PI/3 : 0)
   return {x:a.x+60*Math.cos(angle), y:a.y+60*Math.sin(angle)}
@@ -100,28 +107,30 @@ export function impactPoint(a,i) {
 export function tickCarrier(game,dt) {
   game.carrierCooldown = Math.max(0,game.carrierCooldown-dt)
   if (game.carrierAim?.kind === 'single' && !game.findLanceOriginTitan()) game.carrierAim = null
-  if (game.carrierAim?.kind === 'bomb' && !carrierOrigin(game)) game.carrierAim = null
   const a = game.carrierAction
   if (!a) return
   a.elapsed += dt
   if (a.kind === 'bomb') {
+    a.launches ??= a.impacts
+    while (a.launches < 6 && a.elapsed >= launchTime(a.launches)) {
+      const idx = a.launches++
+      game.callbacks.onFighterMissile?.(idx)
+    }
     while (a.impacts < 6 && a.elapsed >= impactTime(a.impacts)) {
       const point = impactPoint(a,a.impacts++)
       game.shakeIntensity = 3
       game._spawnFireworkBurst(point.x,point.y,12,['#ff872b','#ffe388','#fff'])
-      // 六个扇区各结算一次，避免重叠爆炸重复扣血。
+      // 六个扇区各结算一次，每艘常规舰船单次轰炸只吃一次 150 点伤害（巡洋及以下秒杀，战巡/战列打残）。
       for (const body of targets(game,a)) {
         const angle = Math.atan2(body.position.y-a.y,body.position.x-a.x)
         const sector = (Math.round(angle*3/Math.PI)+6)%6
         if (a.impacts < 6 && sector !== [0,2,4,1,3,5][a.impacts-1]) continue
-        if (body.plugin.shipTier === 4) {
-          if (a.damaged?.has(body)) continue
-          a.damaged ??= new Set()
-          a.damaged.add(body)
-          body.plugin.lastHitAtMs = game.elapsedMs
-          body.plugin.hp -= 50
-          if (body.plugin.hp > 0) continue
-        }
+        if (a.damaged?.has(body)) continue
+        a.damaged ??= new Set()
+        a.damaged.add(body)
+        body.plugin.lastHitAtMs = game.elapsedMs
+        body.plugin.hp = Math.max(0, body.plugin.hp - BOMB_DAMAGE)
+        if (body.plugin.hp > 0) continue
         Matter.World.remove(game.matterEngine.world,body)
         game.shipBodies.delete(body.id)
       }

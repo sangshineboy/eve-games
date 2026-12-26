@@ -207,12 +207,57 @@ export function loadRecentRuns() {
   try {
     const rows = JSON.parse(localStorage.getItem(RECENT_RUNS_KEY) || '[]')
     if (!Array.isArray(rows)) return []
-    return rows.filter(row => row && Number.isFinite(row.time) && Number.isFinite(row.score)
-      && Number.isFinite(row.titanCount) && Number.isFinite(row.maxTier)
-      && Number.isFinite(row.durationMs) && typeof row.versionId === 'string').slice(0, 3)
+    return rows
+      .filter(row => row && Number.isFinite(row.time) && Number.isFinite(row.score)
+        && Number.isFinite(row.titanCount) && Number.isFinite(row.maxTier)
+        && Number.isFinite(row.durationMs) && typeof row.versionId === 'string')
+      .slice(0, 3)
+      .map(row => ({
+        ...row,
+        fleetFull: Boolean(row.fleetFull),
+        posterDataUrl:
+          typeof row.posterDataUrl === 'string' && row.posterDataUrl.startsWith('data:image/')
+            ? row.posterDataUrl
+            : '',
+      }))
   } catch {
     return []
   }
+}
+
+/**
+ * 为指定结算时间戳的最近对局挂接战报截图（Data URL），遇到 localStorage 配额限制时自动清理较旧截图后重试
+ * @param {number} runTime
+ * @param {string} posterDataUrl
+ * @returns {boolean}
+ */
+export function attachRecentRunPoster(runTime, posterDataUrl) {
+  if (
+    typeof localStorage === 'undefined' ||
+    !Number.isFinite(runTime) ||
+    typeof posterDataUrl !== 'string' ||
+    !posterDataUrl.startsWith('data:image/')
+  ) {
+    return false
+  }
+  const runs = loadRecentRuns()
+  const idx = runs.findIndex((row) => row.time === runTime)
+  if (idx < 0) return false
+  runs[idx] = { ...runs[idx], posterDataUrl }
+
+  const tryPersist = (list) => {
+    try {
+      localStorage.setItem(RECENT_RUNS_KEY, JSON.stringify(list))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  if (tryPersist(runs)) return true
+  // 若空间紧张，先移除更早两局的截图，优先保住最新一局的战报截图
+  const trimmed = runs.map((row, i) => (i === idx ? row : { ...row, posterDataUrl: '' }))
+  return tryPersist(trimmed)
 }
 
 /**
@@ -234,11 +279,12 @@ export function saveRunToRecord(summary, difficultyId) {
     totalTitans: prev.totalTitans + Math.floor(summary.titanCount || 0),
   }
 
+  const runTime = Date.now()
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(getRecordKey(modeId), JSON.stringify(next))
       const run = {
-        time: Date.now(),
+        time: runTime,
         difficultyId: modeId,
         factionId: getFactionSkin(summary.factionId).id,
         versionId: getGameVersion(summary.versionId).id,
@@ -246,8 +292,27 @@ export function saveRunToRecord(summary, difficultyId) {
         titanCount: summary.titanCount,
         maxTier: summary.maxTier,
         durationMs: summary.durationMs || 0,
+        fleetFull: Boolean(summary.fleetFull),
+        posterDataUrl:
+          typeof summary.posterDataUrl === 'string' && summary.posterDataUrl.startsWith('data:image/')
+            ? summary.posterDataUrl
+            : '',
       }
-      localStorage.setItem(RECENT_RUNS_KEY, JSON.stringify([run, ...loadRecentRuns().slice(0, 2)]))
+      const nextRuns = [run, ...loadRecentRuns().slice(0, 2)]
+      try {
+        localStorage.setItem(RECENT_RUNS_KEY, JSON.stringify(nextRuns))
+      } catch {
+        // 极端配额不足时剥离旧局截图，确保本局战绩元数据必落盘
+        const slimRuns = nextRuns.map((row, i) => (i === 0 ? row : { ...row, posterDataUrl: '' }))
+        try {
+          localStorage.setItem(RECENT_RUNS_KEY, JSON.stringify(slimRuns))
+        } catch {
+          localStorage.setItem(
+            RECENT_RUNS_KEY,
+            JSON.stringify(slimRuns.map((row) => ({ ...row, posterDataUrl: '' })))
+          )
+        }
+      }
     }
   } catch {
     // 隐私模式或配额限制时忽略
@@ -273,5 +338,6 @@ export function saveRunToRecord(summary, difficultyId) {
     prevRecord: prev,
     isNewScoreRecord,
     isNewTitanRecord,
+    runTime,
   }
 }

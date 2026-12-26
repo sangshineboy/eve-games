@@ -23,28 +23,57 @@ describe('超级航母武器', () => {
     expect(aimCarrier(game,'bomb',210,420)).toBe(versionId === '2.1')
   })
 
-  it('投弹分区清场、驱逐舰只扣一次血，续盘保留攻击进度和冷却', () => {
-    const game = setup()
-    game.spawnShipBody(4, 250, 200)
-    game.spawnShipBody(3, 160, 200)
-    game.spawnShipBody(5, 210, 285)
-    game.spawnShipBody(1, 20, 200)
+  it('投弹分区清场：秒杀巡洋及以下、战巡/战列打残、旗舰免疫，并按 6 枚导弹节奏触发发射回调且续盘保留进度', () => {
+    const launched = []
+    const game = new TitanDropEngine({
+      versionId: '2.1',
+      onFighterMissile: (idx) => launched.push(idx),
+    })
+    game.dropCount = 1
+    game.spawnShipBody(9, 210, 530) // 大航（旗舰，免疫）
+    game.spawnShipBody(8, 210, 210) // 小旗舰在圈内（旗舰，免疫）
+    game.spawnShipBody(7, 250, 200) // 战列舰 Lv.7 (240 HP -> 90 HP)
+    game.spawnShipBody(6, 160, 200) // 战列巡洋舰 Lv.6 (180 HP -> 30 HP)
+    game.spawnShipBody(5, 210, 285) // 巡洋舰 Lv.5 (140 HP -> 秒杀)
+    game.spawnShipBody(4, 210, 140) // 驱逐舰 Lv.4 (100 HP -> 秒杀)
+    game.spawnShipBody(1, 20, 200)  // 圈外新手船（不受影响）
+    game.carrierCharges = 2
     expect(aimCarrier(game,'bomb',210,200)).toBe(true)
     expect(game.dropCurrentShip()).toBeNull()
     expect(fireCarrier(game)).toBe(true)
     tickCarrier(game,900)
-    const resumed = setup()
+    const resumed = new TitanDropEngine({
+      versionId: '2.1',
+      onFighterMissile: (idx) => launched.push(idx),
+    })
+    resumed.dropCount = 1
     expect(resumed.importSaveState(JSON.parse(JSON.stringify(game.exportSaveState())))).toBe(true)
     expect(resumed.carrierAction.impacts).toBe(1)
     tickCarrier(resumed,1200)
     const ships = [...resumed.shipBodies.values()]
-    expect(ships.map(b=>b.plugin.shipTier)).toEqual([9,4,5,1])
-    expect(ships[1].plugin.hp).toBe(50)
+    expect(ships.map(b=>b.plugin.shipTier)).toEqual([9,8,7,6,1])
+    expect(ships[1].plugin.hp).toBe(600) // 小旗舰满血免疫
+    expect(ships[2].plugin.hp).toBe(90)  // 战列舰被打残（240 - 150）
+    expect(ships[3].plugin.hp).toBe(30)  // 战巡被打残（180 - 150）
+    expect(launched).toEqual([0, 1, 2, 3, 4, 5])
     expect(resumed.score).toBe(0)
     expect(resumed.carrierCharges).toBe(1)
     expect(aimCarrier(resumed,'bomb',210,200)).toBe(false)
     tickCarrier(resumed,2900)
     expect(aimCarrier(resumed,'bomb',210,200)).toBe(true)
+  })
+
+  it('无大航和泰坦在场时只要有剩余次数仍可召唤铁骑轰炸', () => {
+    const game = new TitanDropEngine({ versionId: '2.1' })
+    game.dropCount = 1
+    game.carrierCharges = 1
+    game.spawnShipBody(5, 210, 220)
+    expect(aimCarrier(game, 'bomb', 210, 220)).toBe(true)
+    expect(fireCarrier(game)).toBe(true)
+    expect(game.carrierAction.origin.y).toBeGreaterThan(600)
+    tickCarrier(game, 2100)
+    expect(game.shipBodies.size).toBe(0)
+    expect(game.carrierCharges).toBe(0)
   })
 
 })

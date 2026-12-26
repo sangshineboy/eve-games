@@ -225,7 +225,7 @@
               <button type="button" id="confirm-fire" disabled>确认发射</button>
             </div>
             <div id="carrier-panel" hidden>
-              <button type="button" class="lance-btn" data-carrier="strike" data-label="定点击毁" data-short="定点" disabled>
+              <button type="button" class="lance-btn" data-carrier="strike" data-skill-key="strike" data-label="定点击毁" data-short="定点" title="定点击毁：每合成 1 艘小旗舰获得 1 次，点选任意战列及以下舰船直接击毁（不计分），旗舰免疫" disabled>
                 <span class="lance-btn__icon-wrap" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="#112035" stroke-width="2">
                     <circle cx="12" cy="12" r="8"/><path d="M12 0v7m0 10v7M0 12h7m10 0h7"/>
@@ -234,7 +234,7 @@
                 </span>
                 <span id="strike-status">定点击毁 · 合成小旗舰解锁</span>
               </button>
-              <button type="button" class="lance-btn" data-carrier="bomb" data-label="铁骑轰炸" data-short="铁骑" disabled>
+              <button type="button" class="lance-btn" data-carrier="bomb" data-skill-key="bomb" data-label="铁骑轰炸" data-short="铁骑" title="铁骑轰炸：每合成 1 艘大航充能 1 次（上限 3 次，冷却 5 秒），无需母舰在场；6 枚导弹秒杀巡洋及以下，对战巡/战列造成 150 点重创打残" disabled>
                 <span class="lance-btn__icon-wrap" aria-hidden="true">
                   <svg class="lance-btn__icon" viewBox="0 0 32 32">
                     <circle cx="16" cy="16" r="16" fill="#112035"/>
@@ -249,99 +249,155 @@
                 <span id="carrier-status">铁骑轰炸 · 合成大航解锁</span>
               </button>
             </div>
-            <div id="shake-row-gtfo" class="weapon-row" hidden>
-              <button
-                id="btn-shake" data-label="引力振荡" data-short="引力"
-                class="shake-btn"
-                type="button"
-                title="末日武器 · 引力传输力场振荡器：虫洞随机移动常规舰船（Lv.8+ 旗舰免疫；简单 5 次/12s，中等 3 次/18s，合泰坦 +1 次，快捷键 S）"
-              >
-                <span class="shake-btn__icon-wrap" aria-hidden="true">
-                  <img
-                    id="shake-weapon-icon"
-                    class="shake-btn__icon"
-                    src="https://image.evepc.163.com/Type/40634_64.png"
-                    alt=""
-                    width="20"
-                    height="20"
-                    decoding="async"
-                  />
-                </span>
-                <span id="shake-btn-text">末日武器 · 引力传输力场振荡器</span>
-              </button>
-            </div>
+            <div class="weapon-row weapon-row--bottom">
+              <div id="shake-row-gtfo" class="weapon-slot" hidden>
+                <button
+                  id="btn-shake" data-skill-key="gtfo" data-label="引力传输力场振荡器"
+                  class="shake-btn"
+                  type="button"
+                  title="引力传输力场振荡器：虫洞随机移动常规舰船（Lv.8+ 旗舰免疫；简单 5 次/12s，中等 3 次/18s，合泰坦 +1 次，快捷键 S）"
+                >
+                  <span class="shake-btn__icon-wrap" aria-hidden="true">
+                    <img
+                      id="shake-weapon-icon"
+                      class="shake-btn__icon"
+                      src="https://image.evepc.163.com/Type/40634_64.png"
+                      alt=""
+                      width="20"
+                      height="20"
+                      decoding="async"
+                    />
+                  </span>
+                  <span id="shake-btn-text">引力传输力场振荡器</span>
+                </button>
+              </div>
 
-            <div id="shake-row-titan" class="weapon-row" hidden>
-              <button id="btn-single" data-label="单体末日" data-short="单体" class="lance-btn" type="button" title="单体末日 · 满血小旗舰 1 发、大航 2 发、泰坦 4 发">
-                <span class="lance-btn__icon-wrap" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="#27091a">
-                    <path d="M12 1 3 14h7l-2 9 13-14h-8l3-8Z"/>
-                  </svg>
-                </span>
-                <span id="single-status">单体末日</span>
-              </button>
-              <button
-                id="btn-lance" data-label="长枪末日" data-short="长枪"
-                class="lance-btn"
-                type="button"
-                title="长枪末日武器（反小船）：一发秒杀弹道内所有常规船（Lv.0~Lv.7），对旗舰伤害较低"
-                hidden
-              >
-                <span class="lance-btn__icon-wrap" aria-hidden="true">
-                  <img
-                    id="lance-weapon-icon"
-                    class="lance-btn__icon"
-                    src="https://image.evepc.163.com/Type/40631_64.png"
-                    alt=""
-                    width="20"
-                    height="20"
-                    decoding="async"
-                  />
-                </span>
-                <span id="lance-btn-text">电磁长枪 ×0</span>
-              </button>
+              <div id="shake-row-titan" class="weapon-slot titan-dropdown" hidden>
+                <button
+                  id="btn-titan-menu"
+                  data-skill-key="titan-menu"
+                  class="lance-btn titan-menu-trigger"
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  aria-controls="titan-weapon-menu"
+                  title="泰坦末日武器（需泰坦在场，点击展开自由选择 4 种末日武器）"
+                >
+                  <span class="lance-btn__icon-wrap" aria-hidden="true">
+                    <img
+                      id="titan-menu-icon"
+                      class="lance-btn__icon"
+                      src="https://image.evepc.163.com/Type/24550_64.png"
+                      alt=""
+                      width="20"
+                      height="20"
+                      decoding="async"
+                    />
+                  </span>
+                  <span id="titan-menu-text">泰坦末日武器 · 合成泰坦解锁</span>
+                  <span class="titan-menu-caret" aria-hidden="true">▾</span>
+                </button>
 
-              <button
-                id="btn-boson" data-label="玻色力场" data-short="玻色"
-                class="boson-btn"
-                type="button"
-                title="玻色力场发生器（反旗舰）：50° 扇形时空波前，重创/秒杀旗舰（Lv.8~Lv.10），对小船伤害极低"
-                hidden
-              >
-                <span class="boson-btn__icon-wrap" aria-hidden="true">
-                  <img
-                    id="boson-weapon-icon"
-                    class="boson-btn__icon"
-                    src="https://image.evepc.163.com/Type/40633_64.png"
-                    alt=""
-                    width="20"
-                    height="20"
-                    decoding="async"
-                  />
-                </span>
-                <span id="boson-btn-text">玻色力场 ×0</span>
-              </button>
+                <div id="titan-weapon-menu" class="titan-weapon-menu" role="menu" hidden>
+                  <div class="titan-weapon-menu__head">
+                    <span>选择泰坦末日武器</span>
+                    <span id="titan-menu-charges" class="mono">共享充能 ×0</span>
+                  </div>
 
-              <button
-                id="btn-reaper" data-label="收割者" data-short="收割"
-                class="reaper-btn"
-                type="button"
-                title="收割者末日武器（100° 扇形横扫光束）：从一端扫到另一端，低伤害（90 HP）专清批量小船"
-                hidden
-              >
-                <span class="reaper-btn__icon-wrap" aria-hidden="true">
-                  <img
-                    id="reaper-weapon-icon"
-                    class="reaper-btn__icon"
-                    src="https://image.evepc.163.com/Type/40632_64.png"
-                    alt=""
-                    width="20"
-                    height="20"
-                    decoding="async"
-                  />
-                </span>
-                <span id="reaper-btn-text">收割者 ×0</span>
-              </button>
+                  <button id="btn-single" data-skill-key="single" data-label="单体末日" class="titan-menu-item" role="menuitem" type="button" title="单体末日 · 满血小旗舰 1 发、大航 2 发、泰坦 4 发">
+                    <span class="lance-btn__icon-wrap" aria-hidden="true">
+                      <img
+                        id="single-weapon-icon"
+                        class="lance-btn__icon"
+                        src="https://image.evepc.163.com/Type/24550_64.png"
+                        alt=""
+                        width="20"
+                        height="20"
+                        decoding="async"
+                      />
+                    </span>
+                    <span class="titan-menu-item__copy">
+                      <strong id="single-status">单体末日</strong>
+                      <small>点选旗舰 · 小旗舰1发 / 大航2发 / 泰坦4发</small>
+                    </span>
+                  </button>
+
+                  <button
+                    id="btn-lance" data-skill-key="lance" data-label="电磁长枪"
+                    class="titan-menu-item"
+                    role="menuitem"
+                    type="button"
+                    title="长枪末日武器（反小船）：一发秒杀弹道内所有常规船（Lv.0~Lv.7），对旗舰伤害较低"
+                    hidden
+                  >
+                    <span class="lance-btn__icon-wrap" aria-hidden="true">
+                      <img
+                        id="lance-weapon-icon"
+                        class="lance-btn__icon"
+                        src="https://image.evepc.163.com/Type/40631_64.png"
+                        alt=""
+                        width="20"
+                        height="20"
+                        decoding="async"
+                      />
+                    </span>
+                    <span class="titan-menu-item__copy">
+                      <strong id="lance-btn-text">电磁长枪</strong>
+                      <small>直线光束 · 秒杀弹道内所有常规船</small>
+                    </span>
+                  </button>
+
+                  <button
+                    id="btn-boson" data-skill-key="boson" data-label="玻色力场发生器"
+                    class="titan-menu-item"
+                    role="menuitem"
+                    type="button"
+                    title="玻色力场发生器（反旗舰）：50° 扇形时空波前，重创/秒杀旗舰（Lv.8~Lv.10），对小船伤害极低"
+                    hidden
+                  >
+                    <span class="boson-btn__icon-wrap" aria-hidden="true">
+                      <img
+                        id="boson-weapon-icon"
+                        class="boson-btn__icon"
+                        src="https://image.evepc.163.com/Type/40633_64.png"
+                        alt=""
+                        width="20"
+                        height="20"
+                        decoding="async"
+                      />
+                    </span>
+                    <span class="titan-menu-item__copy">
+                      <strong id="boson-btn-text">玻色力场发生器</strong>
+                      <small>50° 扇形时空波 · 重创/秒杀旗舰</small>
+                    </span>
+                  </button>
+
+                  <button
+                    id="btn-reaper" data-skill-key="reaper" data-label="电磁收割者"
+                    class="titan-menu-item"
+                    role="menuitem"
+                    type="button"
+                    title="收割者末日武器（100° 扇形横扫光束）：从一端扫到另一端，低伤害（90 HP）专清批量小船"
+                    hidden
+                  >
+                    <span class="reaper-btn__icon-wrap" aria-hidden="true">
+                      <img
+                        id="reaper-weapon-icon"
+                        class="reaper-btn__icon"
+                        src="https://image.evepc.163.com/Type/40632_64.png"
+                        alt=""
+                        width="20"
+                        height="20"
+                        decoding="async"
+                      />
+                    </span>
+                    <span class="titan-menu-item__copy">
+                      <strong id="reaper-btn-text">电磁收割者</strong>
+                      <small>100° 扇形横扫 · 批量清理小船</small>
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -362,12 +418,12 @@
             <ul>
               <li class="carrier-guide"><strong>武器瞄准</strong>：点击或拖动瞄准，松开后保留预览，可反复调整。点击「确认发射」才开火，点「取消」或按 Esc 不消耗次数。</li>
               <li class="carrier-guide"><strong>小旗舰 · 定点击毁</strong>：每合成一艘小旗舰获得 1 次。点选一艘 Lv.0～7 舰船击毁，不计分。点空或选中旗舰不扣次数。</li>
-              <li class="carrier-guide"><strong>v2.1 超级航母</strong>：每合成一艘大航获得 1 次轰炸充能（上限 3，冷却 5 秒）。点击铁骑轰炸后拖动瞄准。瞄准时暂停越线倒计时。铁骑轰炸清除 Lv.0～3 并对驱逐舰造成 50 点伤害。</li>
+              <li class="carrier-guide"><strong>v2.1 超级航母</strong>：每合成一艘大航获得 1 次轰炸充能（上限 3，冷却 5 秒）。点击铁骑轰炸后拖动瞄准。瞄准时暂停越线倒计时。铁骑轰炸秒杀 Lv.0～5（巡洋及以下），对 Lv.6 战巡与 Lv.7 战列造成 150 点重创打残。</li>
               <li><strong>双档难度模式</strong>：简单版（Lv.1 新手船起投 · 引力振荡器初始 5 次/12s 冷却）、中等版（Lv.0 太空舱起投 · 引力振荡器初始 3 次/18s 冷却），合出泰坦均补充 +1 次。</li>
               <li><strong>低结构警报</strong>：堆叠超过红色警戒线持续 2.5 秒将触发爆蛋结算。</li>
               <li><strong>TiDi 时间膨胀</strong>：在场满 20 艘从 90% 起随舰船增多逐步降至 10%（满 50 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
               <li><strong>四种泰坦末日与舰船血量</strong>：每合出 1 艘泰坦攒 1 发共享充能。<strong>单体末日</strong>可点选旗舰，满血小旗舰需 1 发、大航 2 发、泰坦 4 发。也可从泰坦发射<strong>长枪</strong>（直线秒常规船、对旗舰低伤）、<strong>玻色力场</strong>（50° 扇形重创旗舰、对小船低伤）或<strong>收割者</strong>（100° 横扫光束、低伤批量清小船）；受损舰船显示血条，双泰坦相撞还将触发双倍估值终极爆炸！</li>
-              <li><strong>满编泰坦舰队</strong>：对照 EVE 255 人舰队上限，v2.1 单局合出第 255 艘泰坦即触发「恭喜你合成满编泰坦舰队！」满编胜利结算。</li>
+              <li><strong>满编泰坦舰队</strong>：对照 EVE 256 人舰队上限，v2.1 单局合出第 256 艘泰坦即触发「恭喜你合成满编泰坦舰队！」满编胜利结算。</li>
               <li><strong>自动续盘</strong>：每步自动保存棋盘进度，切回 QQ 或刷新网页后无缝继续。</li>
             </ul>
             <p class="global-plays-note mono" data-titan-global-plays>全服累计已开 — 局</p>
@@ -453,12 +509,12 @@
           <ul>
             <li class="carrier-guide"><strong>武器瞄准</strong>：点击或拖动瞄准，松开后保留预览，可反复调整。点击「确认发射」才开火，点「取消」或按 Esc 不消耗次数。</li>
               <li class="carrier-guide"><strong>小旗舰 · 定点击毁</strong>：每合成一艘小旗舰获得 1 次。点选一艘 Lv.0～7 舰船击毁，不计分。点空或选中旗舰不扣次数。</li>
-              <li class="carrier-guide"><strong>v2.1 超级航母</strong>：每合成一艘大航获得 1 次轰炸充能（上限 3，冷却 5 秒）。点击铁骑轰炸后拖动瞄准。瞄准时暂停越线倒计时。铁骑轰炸清除 Lv.0～3 并对驱逐舰造成 50 点伤害。</li>
+              <li class="carrier-guide"><strong>v2.1 超级航母</strong>：每合成一艘大航获得 1 次轰炸充能（上限 3，冷却 5 秒）。点击铁骑轰炸后拖动瞄准。瞄准时暂停越线倒计时。铁骑轰炸秒杀 Lv.0～5（巡洋及以下），对 Lv.6 战巡与 Lv.7 战列造成 150 点重创打残。</li>
               <li><strong>双档难度模式</strong>：简单版（Lv.1 新手船起投 · 引力振荡器初始 5 次/12s 冷却）、中等版（Lv.0 太空舱起投 · 引力振荡器初始 3 次/18s 冷却），合出泰坦均补充 +1 次。</li>
             <li><strong>低结构警报</strong>：堆叠超过红色警戒线持续 2.5 秒将触发爆蛋结算。</li>
             <li><strong>TiDi 时间膨胀</strong>：在场满 20 艘从 90% 起随舰船增多逐步降至 10%（满 50 艘达 10%）；舰船越线临界时同样进入 10% 子弹时间，且子弹时间内临界判定照常生效，瞄准与冷却丝滑不受影响。</li>
             <li><strong>四种泰坦末日与舰船血量</strong>：每合出 1 艘泰坦攒 1 发共享充能。<strong>单体末日</strong>可点选旗舰，满血小旗舰需 1 发、大航 2 发、泰坦 4 发。也可从泰坦发射<strong>长枪</strong>（直线秒常规船、对旗舰低伤）、<strong>玻色力场</strong>（50° 扇形重创旗舰、对小船低伤）或<strong>收割者</strong>（100° 横扫光束、低伤批量清小船）；受损舰船显示血条，双泰坦相撞还将触发双倍估值终极爆炸！</li>
-            <li><strong>满编泰坦舰队</strong>：对照 EVE 255 人舰队上限，v2.1 单局合出第 255 艘泰坦即触发「恭喜你合成满编泰坦舰队！」满编胜利结算。</li>
+            <li><strong>满编泰坦舰队</strong>：对照 EVE 256 人舰队上限，v2.1 单局合出第 256 艘泰坦即触发「恭喜你合成满编泰坦舰队！」满编胜利结算。</li>
             <li><strong>自动续盘</strong>：每步自动保存棋盘进度，切回 QQ 或刷新网页后无缝继续。</li>
           </ul>
           <p class="global-plays-note mono" data-titan-global-plays>全服累计已开 — 局</p>
@@ -608,6 +664,15 @@
         </div>
         <div id="info-modal-body" class="info-modal-body"></div>
       </div>
+    </div>
+
+    <!-- 手机端长按技能说明浮层 -->
+    <div id="skill-tooltip" class="skill-tooltip" role="status" aria-live="polite" hidden>
+      <div class="skill-tooltip__head">
+        <strong id="skill-tooltip-title" class="skill-tooltip__title"></strong>
+        <span class="skill-tooltip__hint">轻点关闭</span>
+      </div>
+      <p id="skill-tooltip-desc" class="skill-tooltip__desc"></p>
     </div>
 
     <!-- 全局轻量 Toast 提示 -->

@@ -1,4 +1,5 @@
 import { drawBlackHole, vortexPose } from './black-hole.js'
+import { drawTitanFusion } from './titan-fusion.js'
 import { drawSingleDoomsday } from './single-doomsday.js'
 import { drawCarrier } from './carrier-renderer.js'
 /**
@@ -393,7 +394,11 @@ export class GameRenderer {
     for (const body of engine.shipBodies.values()) {
       const tier = body.plugin.shipTier
       const ship = getFactionShipConfig(tier, factionId)
-      const pose = hole && !hole.newDrops.has(body.id) && vortexPose(hole, body.position, body.angle, body.id, false)
+      const pose =
+        hole &&
+        tier < CAPITAL_MIN_TIER &&
+        !hole.newDrops.has(body.id) &&
+        vortexPose(hole, body.position, body.angle, body.id, false)
       if (pose && !pose.scale) continue
       const { x, y } = pose || body.position
       const { canvas: sprite, logicalSize } = getCachedShipSprite(tier, this.dpr, factionId)
@@ -1130,6 +1135,14 @@ export class GameRenderer {
     }
 
     drawBlackHole(ctx, engine.blackHole)
+
+    // 1.5 双泰坦融合超载大爆炸（3 阶段电影级超新星）
+    if (engine.titanFusions && engine.titanFusions.length > 0) {
+      const factionId = getActiveFactionId()
+      for (const fusion of engine.titanFusions) {
+        drawTitanFusion(ctx, fusion, this.dpr, factionId)
+      }
+    }
 
     // 2. 粒子与泰坦金色烟花
     for (const p of engine.particles) {

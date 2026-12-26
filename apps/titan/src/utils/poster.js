@@ -65,6 +65,8 @@ export function generateKillmailPoster(options) {
     bestRecord,
     factionId = DEFAULT_FACTION_ID,
     watermark = resolveSiteWatermark(),
+    format = 'image/png',
+    quality,
   } = options
   const canvas = document.createElement('canvas')
   canvas.width = POSTER_W
@@ -286,7 +288,9 @@ export function generateKillmailPoster(options) {
   ctx.font = '700 22px "JetBrains Mono", Consolas, monospace'
   ctx.fillText(`⚡ ${watermark}`, POSTER_W / 2, 1170)
 
-  return canvas.toDataURL('image/png')
+  return typeof quality === 'number'
+    ? canvas.toDataURL(format, quality)
+    : canvas.toDataURL(format)
 }
 
 /**

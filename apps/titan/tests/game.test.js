@@ -1012,10 +1012,10 @@ it('静置的相邻舰船停转，重新投放和振荡器可恢复旋转', () =
   expect(ships.every(b => Number.isFinite(b.inertia) && b.angularVelocity !== 0)).toBe(true)
 })
 
-it('v2.1 同帧多组合成到第 255 艘时只结算一次', () => {
+it('v2.1 同帧多组合成到第 256 艘时只结算一次', () => {
   const onGameOver = vi.fn()
   const engine = new TitanDropEngine({ versionId: '2.1', onGameOver })
-  engine.titanCount = 253
+  engine.titanCount = 254
   const pair = () => [100, 260].map(x => engine.spawnShipBody(9, x, 500))
   engine._pendingMergePairs = [pair()]
   engine._processPendingMerges()
@@ -1024,13 +1024,13 @@ it('v2.1 同帧多组合成到第 255 艘时只结算一次', () => {
   engine._processPendingMerges()
   engine.step(50)
   expect(engine.isGameOver).toBe(true)
-  expect(engine.titanCount).toBe(255)
-  expect(engine.bannerText).toContain('255')
+  expect(engine.titanCount).toBe(256)
+  expect(engine.bannerText).toContain('256')
   expect(onGameOver).toHaveBeenCalledTimes(1)
-  expect(onGameOver).toHaveBeenCalledWith(expect.objectContaining({ fleetFull: true, titanCount: 255 }))
+  expect(onGameOver).toHaveBeenCalledWith(expect.objectContaining({ fleetFull: true, titanCount: 256 }))
 })
 
-it('255 艘满编泰坦舰队存档恢复与 QQ 群满编分享/挑战文案生效，v1.0 怀旧版不设上限', () => {
+it('256 艘满编泰坦舰队存档恢复与 QQ 群满编分享/挑战文案生效，v1.0 怀旧版不设上限', () => {
   const onGameOver = vi.fn()
   const v21 = new TitanDropEngine({ versionId: '2.1', onGameOver })
   v21.dropCurrentShip(200)
@@ -1039,25 +1039,79 @@ it('255 艘满编泰坦舰队存档恢复与 QQ 群满编分享/挑战文案生�
 
   const restored = new TitanDropEngine({ versionId: '2.1', onGameOver })
   expect(restored.importSaveState(saved)).toBe(true)
-  expect(restored.titanCount).toBe(255)
+  expect(restored.titanCount).toBe(256)
   expect(restored.fleetFull).toBe(true)
   expect(restored.isGameOver).toBe(true)
-  expect(onGameOver).toHaveBeenCalledWith(expect.objectContaining({ fleetFull: true, titanCount: 255 }))
+  expect(onGameOver).toHaveBeenCalledWith(expect.objectContaining({ fleetFull: true, titanCount: 256 }))
 
   const legacy = new TitanDropEngine({ versionId: '1.0' })
-  legacy.titanCount = 255
+  legacy.titanCount = 256
   expect(legacy.fleetFull).toBe(false)
 
   const shareText = buildShareText({
-    titanCount: 255,
-    score: 30_600_000_000_000,
+    titanCount: 256,
+    score: 30_720_000_000_000,
     maxTier: 10,
     fleetFull: true,
     shareUrl: 'https://games.xn--eve-0i3e503eduh.top/titan/?c=test',
   })
-  expect(shareText).toContain('255 艘满编泰坦舰队')
+  expect(shareText).toContain('256 艘满编泰坦舰队')
   expect(shareText).toContain('【满编泰坦舰队】')
 
-  const banner = buildChallengeBannerText({ t: 255, s: 30_600_000_000_000, m: 10, d: 'normal' })
-  expect(banner).toContain('255 艘满编泰坦舰队')
+  const banner = buildChallengeBannerText({ t: 256, s: 30_720_000_000_000, m: 10, d: 'normal' })
+  expect(banner).toContain('256 艘满编泰坦舰队')
+})
+
+it('引力传输黑洞动画仅吸入常规舰船（Lv.0～7），旗舰及以上完全不进入黑洞', () => {
+  const engine = new TitanDropEngine({ versionId: '2.1', rng: () => 0.42 })
+  const subcap = engine.spawnShipBody(5, 120, 480)
+  const cap = engine.spawnShipBody(8, 220, 500)
+  const supercap = engine.spawnShipBody(9, 300, 500)
+  const titan = engine.spawnShipBody(10, 210, 540)
+
+  expect(engine.triggerShake()).toBe(true)
+  expect(engine.blackHole).not.toBeNull()
+  expect(engine.blackHole.arrivals.map((s) => s.id)).toEqual([subcap.id])
+  expect(engine.blackHole.arrivals.some((s) => s.tier >= 8)).toBe(false)
+  expect(cap.position.x).toBe(220)
+  expect(supercap.position.x).toBe(300)
+  expect(titan.position.x).toBe(210)
+})
+
+it('SoundEngine.playFighterMissile 正常合成铁骑导弹齐射音效', () => {
+  const { MockAudioContext, created } = createMockAudioContextClass()
+  const sound = new SoundEngine({
+    AudioContextCtor: MockAudioContext,
+    storage: createMemoryStorage(),
+  })
+  sound.unlock()
+  const oscBefore = created.oscillators.length
+  const bufBefore = created.bufferSources.length
+  sound.playFighterMissile(0)
+  sound.playFighterMissile(1)
+  expect(created.oscillators.length).toBe(oscBefore + 4)
+  expect(created.bufferSources.length).toBe(bufBefore + 2)
+})
+
+it('双泰坦融合爆炸按三阶段推进：记录双舰坐标、610ms 触发超新星爆裂、2100ms 自动消散', () => {
+  const engine = new TitanDropEngine({ versionId: '2.1', rng: () => 0.5 })
+  const a = engine.spawnShipBody(10, 150, 480)
+  const b = engine.spawnShipBody(10, 270, 480)
+  engine._pendingMergePairs.push([a, b])
+  engine._processPendingMerges()
+
+  expect(engine.titanFusions).toHaveLength(1)
+  expect(engine.titanFusions[0].shipA.x).toBe(150)
+  expect(engine.titanFusions[0].shipB.x).toBe(270)
+  expect(engine.titanFusions[0].detonated).toBe(false)
+
+  // 推进 620ms 越过 610ms 奇点引爆点
+  for (let i = 0; i < 31; i++) engine.step(20)
+  expect(engine.titanFusions).toHaveLength(1)
+  expect(engine.titanFusions[0].detonated).toBe(true)
+  expect(engine.flashAlpha).toBeGreaterThan(0.8)
+
+  // 继续推进至 2100ms 结束后自动清理
+  for (let i = 0; i < 80; i++) engine.step(20)
+  expect(engine.titanFusions).toHaveLength(0)
 })

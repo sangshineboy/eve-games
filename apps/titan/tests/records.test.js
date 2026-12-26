@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { loadRecentRuns, loadBestRecord, saveRunToRecord } from '../src/utils/storage.js'
+import { attachRecentRunPoster, loadRecentRuns, loadBestRecord, saveRunToRecord } from '../src/utils/storage.js'
 
 it('最近三局按结算倒序跨难度保存，历史最高独立保留', () => {
   const data = new Map([['eve_titan_drop_record_v1', '{"bestScore":900}']])
@@ -46,6 +46,46 @@ it('内部版偏好回到当前版，旧进度只接续一次，已有存档优�
       expect(loadAutosaveState(mode)).toBeNull()
     }
   } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('最近三局支持挂接并读取战报截图，配额紧张时自动清理旧截图保底存盘', () => {
+  const data = new Map()
+  let quotaBytes = Infinity
+  vi.stubGlobal('localStorage', {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      if (value.length > quotaBytes) throw new Error('QuotaExceededError')
+      data.set(key, value)
+    },
+  })
+  let fakeNow = 1_700_000_000_000
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (fakeNow += 1000))
+  try {
+    const r1 = saveRunToRecord({ score: 1000, titanCount: 0, maxTier: 5, versionId: '2.1', factionId: 'classic', durationMs: 5000 }, 'normal')
+    expect(attachRecentRunPoster(r1.runTime, 'data:image/jpeg;base64,AAA111')).toBe(true)
+
+    const r2 = saveRunToRecord({ score: 2000, titanCount: 1, maxTier: 10, versionId: '2.1', factionId: 'amarr', durationMs: 9000 }, 'easy')
+    expect(attachRecentRunPoster(r2.runTime, 'data:image/jpeg;base64,BBB222')).toBe(true)
+
+    const recent = loadRecentRuns()
+    expect(recent).toHaveLength(2)
+    expect(recent[0].posterDataUrl).toBe('data:image/jpeg;base64,BBB222')
+    expect(recent[1].posterDataUrl).toBe('data:image/jpeg;base64,AAA111')
+
+    // 模拟配额受限：塞入第 3 局大图时自动剥离前两局旧图，确保最新截图成功保存
+    const r3 = saveRunToRecord({ score: 3000, titanCount: 256, maxTier: 10, fleetFull: true, versionId: '2.1', factionId: 'caldari', durationMs: 12000 }, 'normal')
+    const bigPoster = 'data:image/jpeg;base64,' + 'C'.repeat(400)
+    const fullSize = JSON.stringify(loadRecentRuns()).length + bigPoster.length
+    quotaBytes = fullSize - 10
+    expect(attachRecentRunPoster(r3.runTime, bigPoster)).toBe(true)
+    const afterQuota = loadRecentRuns()
+    expect(afterQuota[0].posterDataUrl).toBe(bigPoster)
+    expect(afterQuota[0].fleetFull).toBe(true)
+    expect(afterQuota[1].posterDataUrl).toBe('')
+  } finally {
+    nowSpy.mockRestore()
     vi.unstubAllGlobals()
   }
 })

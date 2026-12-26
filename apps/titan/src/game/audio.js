@@ -733,6 +733,63 @@ export class SoundEngine {
     })
   }
 
+  /** 铁骑舰载机导弹齐射音效：挂架解锁瞬态 + 火箭点火嘶鸣扫频 + 尾焰推力音 */
+  playFighterMissile(salvoIndex = 0) {
+    const ctx = this._ensureReady()
+    if (!ctx) return
+    const now = ctx.currentTime
+    const out = this._sfxOut(ctx)
+    const pitchShift = 1 + ((salvoIndex % 3) - 1) * 0.06
+
+    // 1. 挂架脱离金属瞬态
+    const latch = ctx.createOscillator()
+    const latchGain = ctx.createGain()
+    latch.type = 'triangle'
+    latch.frequency.setValueAtTime(1480 * pitchShift, now)
+    latch.frequency.exponentialRampToValueAtTime(460 * pitchShift, now + 0.032)
+    latchGain.gain.setValueAtTime(0.001, now)
+    latchGain.gain.linearRampToValueAtTime(0.11, now + 0.004)
+    latchGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.036)
+    latch.connect(latchGain).connect(out)
+    latch.start(now)
+    latch.stop(now + 0.04)
+
+    // 2. 导弹推进器点火喷射嘶鸣（高 Q 带通白噪从高频急速划过）
+    const duration = 0.25
+    const noise = ctx.createBufferSource()
+    noise.buffer = this._getNoiseBuffer(ctx, 'white')
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.setValueAtTime(2.6, now)
+    filter.frequency.setValueAtTime(2600 * pitchShift, now)
+    filter.frequency.exponentialRampToValueAtTime(640 * pitchShift, now + duration)
+    const noiseGain = ctx.createGain()
+    noiseGain.gain.setValueAtTime(0.001, now)
+    noiseGain.gain.linearRampToValueAtTime(0.22, now + 0.022)
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration)
+    noise.connect(filter).connect(noiseGain).connect(out)
+    this._sendToSpace(noiseGain, 0.22)
+    noise.start(now, 0, duration)
+
+    // 3. 导弹尾焰呼啸（低通滤波锯齿波下行滑音）
+    const rocket = ctx.createOscillator()
+    const rocketFilter = ctx.createBiquadFilter()
+    const rocketGain = ctx.createGain()
+    rocket.type = 'sawtooth'
+    rocket.frequency.setValueAtTime(520 * pitchShift, now)
+    rocket.frequency.exponentialRampToValueAtTime(165 * pitchShift, now + 0.21)
+    rocketFilter.type = 'lowpass'
+    rocketFilter.frequency.setValueAtTime(1600, now)
+    rocketFilter.frequency.exponentialRampToValueAtTime(420, now + 0.21)
+    rocketGain.gain.setValueAtTime(0.001, now)
+    rocketGain.gain.linearRampToValueAtTime(0.085, now + 0.018)
+    rocketGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22)
+    rocket.connect(rocketFilter).connect(rocketGain).connect(out)
+    this._sendToSpace(rocketGain, 0.16)
+    rocket.start(now)
+    rocket.stop(now + 0.23)
+  }
+
   /** 命中用短促金属撞击，击毁增加低频冲击与碎片余响。 */
   playWeaponImpact(destroyed = false) {
     const ctx = this._ensureReady()

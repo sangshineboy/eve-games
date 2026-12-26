@@ -1,4 +1,5 @@
 import { tickCarrier, weapons, tickSingleShot, SINGLE_DURATION } from './carrier.js'
+import { TITAN_FUSION_DETONATE_MS, TITAN_FUSION_DURATION_MS } from './titan-fusion.js'
 /**
  * 《合成大泰坦》核心物理与规则引擎（基于 Matter.js）
  *
@@ -215,6 +216,8 @@ export class TitanDropEngine {
     /** @type {Array<{ x1: number, y1: number, x2: number, y2: number, color: string, life: number, maxLife: number }>} */
     this.wormholeBeams = []
     this.blackHole = null
+    /** @type {Array<{ x: number, y: number, shipA: { x: number, y: number, angle: number }, shipB: { x: number, y: number, angle: number }, life: number, maxLife: number, detonated: boolean }>} */
+    this.titanFusions = []
     /** @type {Array<{ x: number, y: number, vy: number, text: string, color: string, scale: number, life: number, maxLife: number }>} */
     this.floatingTexts = []
     this.flashAlpha = 0
@@ -439,8 +442,8 @@ export class TitanDropEngine {
       return false
     }
 
-    // 保存传送前的画面，物理重排及合成照常进行。
-    const arrivals = [...this.shipBodies.values()].map(body => ({
+    // 仅记录会被虫洞传输的常规舰船（Lv.0～7），旗舰及以上质量过大不进入黑洞吸积盘。
+    const arrivals = subcaps.map(body => ({
       id: body.id, tier: body.plugin.shipTier, position: { ...body.position }, angle: body.angle,
     }))
     const dir = this._shakeDirection
@@ -1355,8 +1358,8 @@ export class TitanDropEngine {
       stateMutated = true
 
       if (tier >= TITAN_TIER) {
-        // 两个泰坦相撞：触发终极末日武器超载爆炸 + 双倍加分 + 释放空间！
-        this._triggerDoomsdayClash(mx, my)
+        // 两个泰坦相撞：触发终极末日武器超载融合爆炸 + 双倍加分 + 释放空间！
+        this._triggerDoomsdayClash(mx, my, bodyA, bodyB)
       } else {
         const newTier = tier + 1
         const newShip = getShipConfig(newTier)
@@ -1409,11 +1412,28 @@ export class TitanDropEngine {
     }
   }
 
-  _triggerDoomsdayClash(x, y) {
+  _triggerDoomsdayClash(x, y, bodyA = null, bodyB = null) {
     const titanShip = getShipConfig(TITAN_TIER)
     const bonus = titanShip.score * GAME_CONFIG.TITAN_CLASH_MULTIPLIER
     this.score += bonus
     this.doomsdayCount += 1
+
+    const shipA = bodyA
+      ? { x: bodyA.position.x, y: bodyA.position.y, angle: bodyA.angle || 0 }
+      : { x: x - 36, y, angle: 0 }
+    const shipB = bodyB
+      ? { x: bodyB.position.x, y: bodyB.position.y, angle: bodyB.angle || 0 }
+      : { x: x + 36, y, angle: Math.PI }
+
+    this.titanFusions.push({
+      x,
+      y,
+      shipA,
+      shipB,
+      life: 0,
+      maxLife: TITAN_FUSION_DURATION_MS,
+      detonated: false,
+    })
 
     // 末日武器冲击波轻推周围舰船
     for (const other of this.shipBodies.values()) {
@@ -1428,8 +1448,8 @@ export class TitanDropEngine {
     }
 
     this.flashColor = '#fef08a'
-    this.flashAlpha = 0.92
-    this.shakeIntensity = 16
+    this.flashAlpha = 0.55
+    this.shakeIntensity = 12
     this.bannerText = `末日武器超载！+${formatIsk(bonus, { compact: true })}`
     this.bannerMaxMs = 2800
     this.bannerLifeMs = 2800
@@ -1447,7 +1467,7 @@ export class TitanDropEngine {
       })
     }
 
-    this._spawnFireworkBurst(x, y, 72, ['#fef08a', '#facc15', '#fb923c', '#38bdf8', '#ffffff'])
+    this._spawnFireworkBurst(x, y, 42, ['#fef08a', '#facc15', '#fb923c', '#38bdf8', '#ffffff'])
     this.floatingTexts.push({
       x,
       y: Math.max(120, y - 20),
@@ -1456,7 +1476,7 @@ export class TitanDropEngine {
       color: '#fef08a',
       scale: 1.32,
       life: 0,
-      maxLife: 1900,
+      maxLife: 2200,
     })
 
     this.callbacks.onDoomsday?.({
@@ -1697,6 +1717,20 @@ export class TitanDropEngine {
     if (this.blackHole) {
       this.blackHole.life += dt
       if (this.blackHole.life >= this.blackHole.maxLife) this.blackHole = null
+    }
+    for (let i = this.titanFusions.length - 1; i >= 0; i--) {
+      const f = this.titanFusions[i]
+      f.life += dt
+      if (!f.detonated && f.life >= TITAN_FUSION_DETONATE_MS) {
+        f.detonated = true
+        this.flashColor = '#fef08a'
+        this.flashAlpha = Math.max(this.flashAlpha, 0.92)
+        this.shakeIntensity = Math.max(this.shakeIntensity, 20)
+        this._spawnFireworkBurst(f.x, f.y, 64, ['#ffffff', '#fef08a', '#facc15', '#fb923c', '#38bdf8'])
+      }
+      if (f.life >= f.maxLife) {
+        this.titanFusions.splice(i, 1)
+      }
     }
     if (this.flashAlpha > 0) {
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 0.0014)

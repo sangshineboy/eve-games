@@ -517,7 +517,7 @@ export const DIFFICULTY_MODES = [
 
 export const DEFAULT_DIFFICULTY_ID = 'normal'
 export const DEFAULT_FACTION_ID = 'classic'
-export const TITAN_FLEET_LIMIT = 255
+export const TITAN_FLEET_LIMIT = 256
 export const TITAN_TIER = SHIPS.length - 1
 /** 旗舰起始等级索引（Lv.9 小旗舰 / Lv.10 大航 / Lv.11 泰坦），质量过大免疫虫洞传输 */
 export const CAPITAL_MIN_TIER = 8
