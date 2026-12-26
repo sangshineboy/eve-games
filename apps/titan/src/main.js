@@ -11,6 +11,7 @@ import { bestBombCenter, cycleBombBurst, cycleSingleBurst, getStrikeSelection, m
 import './styles/main.css'
 import {
   SITE_COMPLIANCE,
+  TITAN_PROMO_VIDEO,
   fetchGamePlayCount,
   initVisitorCounts,
   reportGamePlayStart,
@@ -311,6 +312,7 @@ function switchGameVersion(nextVersionId, announce = true) {
 
   const resumed = tryResumeAutosave(activeDifficultyId, activeVersionId)
   if (!resumed) {
+    clearVictoryModalTimer()
     currentRunReported = false
     engine.setVersion(activeVersionId)
     renderEvolutionLists(engine.maxTier)
@@ -448,6 +450,7 @@ function switchDifficultyMode(nextDifficultyId, announce = true) {
 
   const resumed = tryResumeAutosave(activeDifficultyId, activeVersionId)
   if (!resumed) {
+    clearVictoryModalTimer()
     currentRunReported = false
     engine.setDifficulty(activeDifficultyId)
     renderEvolutionLists(engine.maxTier)
@@ -731,6 +734,26 @@ function syncHud(snapshot) {
   highlightUnlockedTiers(snapshot.maxTier)
 }
 
+let kmDismissGuardTimer = null
+let victoryModalTimer = null
+
+function clearVictoryModalTimer() {
+  if (victoryModalTimer) {
+    clearTimeout(victoryModalTimer)
+    victoryModalTimer = null
+  }
+}
+
+function clearKmDismissGuard() {
+  if (kmDismissGuardTimer) {
+    clearInterval(kmDismissGuardTimer)
+    kmDismissGuardTimer = null
+  }
+  const closeBtn = /** @type {HTMLButtonElement | null} */ ($('km-modal-close'))
+  if (closeBtn) closeBtn.disabled = false
+  if (els.btnPlayAgain) els.btnPlayAgain.disabled = false
+}
+
 /** 打开高仿 EVE Killmail 战损单结算弹窗 */
 function openKillmailModal(summary) {
   lastSummary = summary
@@ -821,7 +844,7 @@ function openKillmailModal(summary) {
     els.btnShareRevive.hidden = Boolean(summary.fleetFull || summary.reviveUsed || summary.isCheatRun)
   }
   els.btnSavePoster.textContent = summary.fleetFull ? '🏆 保存满编纪念图' : '🖼️ 保存战损图'
-  els.btnPlayAgain.textContent = summary.fleetFull
+  const playAgainLabel = summary.fleetFull
     ? '↺ 再来一局（开启新舰队）'
     : '↺ 再来一局（激活克隆体）'
 
@@ -833,11 +856,34 @@ function openKillmailModal(summary) {
   els.kmChallengeWin.hidden = !beatChallenger
 
   els.kmModal.hidden = false
-  $('km-modal-close').focus({ preventScroll: true })
   els.kmModal.querySelector('.modal-card').scrollTop = 0
+
+  // 满编胜利已有 3 秒冻结烟花缓冲；普通战败则在弹窗内保留 3 秒防误触缓冲
+  clearKmDismissGuard()
+  if (summary.fleetFull) {
+    els.btnPlayAgain.textContent = playAgainLabel
+  } else {
+    const closeBtn = /** @type {HTMLButtonElement | null} */ ($('km-modal-close'))
+    let guardSec = 3
+    if (closeBtn) closeBtn.disabled = true
+    els.btnPlayAgain.disabled = true
+    els.btnPlayAgain.textContent = `↺ 再来一局（${guardSec}s）`
+    kmDismissGuardTimer = setInterval(() => {
+      guardSec -= 1
+      if (guardSec <= 0 || els.kmModal.hidden) {
+        clearKmDismissGuard()
+        els.btnPlayAgain.textContent = playAgainLabel
+        if (!els.kmModal.hidden) closeBtn?.focus({ preventScroll: true })
+      } else {
+        els.btnPlayAgain.textContent = `↺ 再来一局（${guardSec}s）`
+      }
+    }, 1000)
+  }
 }
 
 function closeAllModals() {
+  clearVictoryModalTimer()
+  clearKmDismissGuard()
   resetReviveShareFlow()
   els.kmModal.hidden = true
   els.posterModal.hidden = true
@@ -1005,8 +1051,19 @@ const engine = new TitanDropEngine({
       autosaveTimer = null
     }
     clearAutosaveState(activeDifficultyId, activeVersionId)
-    if (!summary.fleetFull) sound.playGameOver()
-    openKillmailModal(summary)
+    clearVictoryModalTimer()
+    if (summary.fleetFull) {
+      // 满编泰坦胜利：画面冻结 3 秒放烟花庆祝，防止狂点手滑，3 秒后再弹出结算弹窗
+      victoryModalTimer = setTimeout(() => {
+        victoryModalTimer = null
+        if (engine.isGameOver && engine.fleetFull) {
+          openKillmailModal(summary)
+        }
+      }, 3000)
+    } else {
+      sound.playGameOver()
+      openKillmailModal(summary)
+    }
   },
 })
 
@@ -1628,6 +1685,7 @@ function bindUiEvents() {
     clearAutosaveState(activeDifficultyId, activeVersionId)
     closeAllModals()
     lastSummary = null
+    clearVictoryModalTimer()
     latestPosterDataUrl = ''
     currentRunReported = false
     engine.reset()
@@ -2152,7 +2210,10 @@ function bindUiEvents() {
       score: summary.score,
       maxTier: summary.maxTier,
       difficultyId: summary.difficultyId,
+      versionId: summary.versionId,
+      versionTag: summary.versionTag,
       fleetFull: summary.fleetFull,
+      isCheatRun: Boolean(summary.isCheatRun),
       shareUrl,
     })
 
@@ -2227,7 +2288,10 @@ function bindUiEvents() {
       score: lastSummary.score,
       maxTier: lastSummary.maxTier,
       difficultyId: lastSummary.difficultyId,
+      versionId: lastSummary.versionId,
+      versionTag: lastSummary.versionTag,
       fleetFull: lastSummary.fleetFull,
+      isCheatRun: Boolean(lastSummary.isCheatRun),
       shareUrl,
     })
     const copied = await copyToClipboard(shareText)
@@ -2308,6 +2372,28 @@ function bindUiEvents() {
   if (els.footerIcp) {
     els.footerIcp.textContent = SITE_COMPLIANCE.icpNumber
     els.footerIcp.href = SITE_COMPLIANCE.icpUrl
+  }
+
+  // B 站宣传视频预留入口：配置有效 URL 后自动全站亮起，留空则隐藏
+  const promoVideoUrl = String(TITAN_PROMO_VIDEO?.url || '').trim()
+  const hasPromoVideo = /^https?:\/\//i.test(promoVideoUrl)
+  document.querySelectorAll('[data-bili-video-link]').forEach((el) => {
+    el.hidden = !hasPromoVideo
+    if (hasPromoVideo) el.setAttribute('href', promoVideoUrl)
+  })
+  document.querySelectorAll('[data-bili-video-sep]').forEach((el) => {
+    el.hidden = !hasPromoVideo
+  })
+  if (hasPromoVideo) {
+    document.querySelectorAll('[data-bili-video-title]').forEach((el) => {
+      el.textContent = TITAN_PROMO_VIDEO.title
+    })
+    document.querySelectorAll('[data-bili-video-sub]').forEach((el) => {
+      el.textContent = TITAN_PROMO_VIDEO.subtitle
+    })
+    document.querySelectorAll('[data-bili-video-short]').forEach((el) => {
+      el.textContent = TITAN_PROMO_VIDEO.shortLabel
+    })
   }
   els.footerAbout?.addEventListener('click', () => {
     sound.playUiClick()

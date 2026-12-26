@@ -195,19 +195,21 @@ export function generateKillmailPoster(options) {
     ctx.restore()
   }
 
-  // 缩略图右上角角标（展示当前游玩版本号）
+  // 缩略图右上角角标（展示当前游玩版本号；作弊体验局自动追加醒目标识）
   const versionBadge = summary.versionTag || 'v2.0'
-  ctx.fillStyle = 'rgba(3, 9, 22, 0.86)'
+  const badgeText = summary.isCheatRun ? `VER ${versionBadge} · 作弊体验` : `VER ${versionBadge}`
+  const badgeW = summary.isCheatRun ? 226 : 142
+  ctx.fillStyle = summary.isCheatRun ? 'rgba(69, 10, 10, 0.92)' : 'rgba(3, 9, 22, 0.86)'
   ctx.beginPath()
-  ctx.roundRect(frameX + frameW - 154, frameY + 12, 142, 30, 6)
+  ctx.roundRect(frameX + frameW - badgeW - 12, frameY + 12, badgeW, 30, 6)
   ctx.fill()
-  ctx.strokeStyle = '#f59e0b'
-  ctx.lineWidth = 1.2
+  ctx.strokeStyle = summary.isCheatRun ? '#f87171' : '#f59e0b'
+  ctx.lineWidth = 1.4
   ctx.stroke()
-  ctx.fillStyle = '#fde68a'
+  ctx.fillStyle = summary.isCheatRun ? '#fecaca' : '#fde68a'
   ctx.font = '700 15px "JetBrains Mono", Consolas, monospace'
   ctx.textAlign = 'center'
-  ctx.fillText(`VER ${versionBadge}`, frameX + frameW - 83, frameY + 28)
+  ctx.fillText(badgeText, frameX + frameW - badgeW / 2 - 12, frameY + 28)
 
   // 4. KM 战损核心数据卡片
   const cardX = 48

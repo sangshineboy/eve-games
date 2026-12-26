@@ -1363,6 +1363,18 @@ it('作弊模式可手动设置泰坦波次、同步产能跃升、补满技能�
   expect(restored.importSaveState(saved)).toBe(true)
   expect(restored.isCheatRun).toBe(true)
   expect(restored.getSummary().isCheatRun).toBe(true)
+
+  // 作弊局分享文案与带参挑战链接均明确标注版本号与【作弊体验模式】
+  const cheatSummary = restored.getSummary()
+  const cheatUrl = buildChallengeUrl(cheatSummary, 'https://games.example.com/titan/')
+  const cheatChallenge = decodeChallenge(new URL(cheatUrl).search)
+  expect(cheatChallenge.c).toBe(true)
+  expect(cheatChallenge.v).toBe('2.0')
+  expect(buildChallengeBannerText(cheatChallenge)).toContain('[v2.0]')
+  expect(buildChallengeBannerText(cheatChallenge)).toContain('【作弊体验模式】')
+  const cheatText = buildShareText({ ...cheatSummary, shareUrl: cheatUrl })
+  expect(cheatText).toContain('[v2.0]')
+  expect(cheatText).toContain('【作弊体验模式】')
 })
 
 it('玻色力场与收割者支持连续发射（长枪固定单发），收割者连发自动往返横扫', () => {

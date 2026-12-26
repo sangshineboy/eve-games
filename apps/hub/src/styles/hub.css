@@ -479,6 +479,34 @@ body {
   filter: brightness(1.06);
 }
 
+.game-card__cta-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.game-card__cta-row .game-card__cta--play {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.game-card__cta--bili {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 14px;
+  border: 1px solid rgba(251, 114, 153, 0.65);
+  background: linear-gradient(90deg, rgba(251, 114, 153, 0.22), rgba(244, 63, 94, 0.2));
+  color: #ffe4ec;
+  white-space: nowrap;
+}
+
+.game-card__cta--bili:hover {
+  border-color: #fb7299;
+  background: linear-gradient(90deg, rgba(251, 114, 153, 0.36), rgba(244, 63, 94, 0.32));
+  color: #ffffff;
+}
+
 .game-card__cta--soon {
   border: 1px dashed rgba(148, 163, 184, 0.34);
   background: rgba(15, 23, 42, 0.45);
@@ -939,6 +967,17 @@ html[data-theme='light'] .game-card__cta--soon {
   background: #f1f5f9;
   color: #64748b;
   border-color: rgba(100, 116, 139, 0.35);
+}
+
+html[data-theme='light'] .game-card__cta--bili {
+  background: #fff1f5;
+  color: #be123c;
+  border-color: rgba(251, 114, 153, 0.55);
+}
+
+html[data-theme='light'] .game-card__cta--bili:hover {
+  background: #ffe4ec;
+  color: #9d174d;
 }
 
 html[data-theme='light'] .friend-link-card {

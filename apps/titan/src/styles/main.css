@@ -369,6 +369,106 @@ body {
   background: rgba(217, 119, 6, 0.32);
 }
 
+.hud-btn--bili {
+  border-color: rgba(251, 114, 153, 0.56);
+  background: rgba(251, 114, 153, 0.16);
+  color: #fecdd3;
+}
+
+.hud-btn--bili:hover {
+  border-color: #fb7299;
+  background: rgba(251, 114, 153, 0.28);
+  color: #ffffff;
+}
+
+.bili-tv-icon {
+  flex-shrink: 0;
+  color: #fb7299;
+}
+
+/* B 站宣传视频入口卡片（右侧图鉴、移动端图鉴、战损结算共用） */
+.bili-video-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  margin-top: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 114, 153, 0.48);
+  background: linear-gradient(90deg, rgba(251, 114, 153, 0.16), rgba(0, 161, 214, 0.12));
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.bili-video-card:hover {
+  border-color: rgba(251, 114, 153, 0.85);
+  background: linear-gradient(90deg, rgba(251, 114, 153, 0.24), rgba(0, 161, 214, 0.2));
+  transform: translateY(-1px);
+}
+
+.bili-video-card--km {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.bili-video-card--modal {
+  margin-top: 10px;
+}
+
+.bili-video-card__badge {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #fb7299, #f43f5e);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(251, 114, 153, 0.35);
+}
+
+.bili-video-card__copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bili-video-card__title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffe4ec;
+  line-height: 1.25;
+}
+
+.bili-video-card__sub {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.bili-video-card__cta {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fb7299;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.footer-link--bili {
+  color: #fda4af;
+}
+
+.footer-link--bili:hover {
+  color: #fb7299;
+}
+
 .hud-btn--danger {
   border-color: rgba(239, 68, 68, 0.42);
   color: #fecaca;
@@ -2179,6 +2279,10 @@ html[data-theme='light'] .cheat-chip {
     display: none;
   }
 
+  .hud-btn--bili {
+    display: none;
+  }
+
   .hud-stats {
     gap: 5px;
   }
@@ -2513,6 +2617,34 @@ html[data-theme='light'] .km-bilibili-card:hover {
 
 html[data-theme='light'] .km-bilibili-card__title {
   color: #9d174d;
+}
+
+html[data-theme='light'] .hud-btn--bili {
+  background: #fff1f5;
+  color: #be123c;
+  border-color: rgba(251, 114, 153, 0.55);
+}
+
+html[data-theme='light'] .hud-btn--bili:hover {
+  background: #ffe4ec;
+  color: #9d174d;
+}
+
+html[data-theme='light'] .bili-video-card {
+  background: linear-gradient(90deg, #fff1f5, #f0f9ff);
+  border-color: rgba(251, 114, 153, 0.52);
+}
+
+html[data-theme='light'] .bili-video-card:hover {
+  background: linear-gradient(90deg, #ffe4ec, #e0f2fe);
+}
+
+html[data-theme='light'] .bili-video-card__title {
+  color: #9d174d;
+}
+
+html[data-theme='light'] .footer-link--bili {
+  color: #be123c;
 }
 
 html[data-theme='light'] .footer-stats-btn {

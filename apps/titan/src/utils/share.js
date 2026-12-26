@@ -14,6 +14,7 @@ import {
   getDifficultyMode,
   getShipConfig,
 } from '../config/ships.js'
+import { getGameVersion } from '../config/versions.js'
 
 export { copyToClipboard }
 
@@ -31,13 +32,19 @@ export function encodeChallenge(payload) {
   if (payload.d && payload.d !== DEFAULT_DIFFICULTY_ID) {
     clean.d = getDifficultyMode(payload.d).id
   }
+  if (typeof payload.v === 'string' && payload.v) {
+    clean.v = getGameVersion(payload.v).id
+  }
+  if (payload.c) {
+    clean.c = 1
+  }
   return encodeBase64Payload(clean)
 }
 
 /**
  * 从 URL query string（`?c=...`）或裸编码串解码挑战数据
  * @param {string} searchOrCode
- * @returns {{ t: number, s: number, m: number, d: string } | null}
+ * @returns {{ t: number, s: number, m: number, d: string, v?: string, c?: boolean } | null}
  */
 export function decodeChallenge(searchOrCode) {
   const parsed = decodeBase64Payload(searchOrCode, 'c')
@@ -49,17 +56,24 @@ export function decodeChallenge(searchOrCode) {
   if (!Number.isFinite(t) || !Number.isFinite(s) || !Number.isFinite(m)) return null
   if (t < 0 || s < 0 || m < 0 || m >= SHIPS.length) return null
 
-  return {
+  const decoded = {
     t: Math.floor(t),
     s: Math.round(s),
     m: Math.floor(m),
     d: getDifficultyMode(typeof parsed.d === 'string' ? parsed.d : DEFAULT_DIFFICULTY_ID).id,
   }
+  if (typeof parsed.v === 'string' && parsed.v) {
+    decoded.v = getGameVersion(parsed.v).id
+  }
+  if (parsed.c === 1 || parsed.c === true) {
+    decoded.c = true
+  }
+  return decoded
 }
 
 /**
  * 拼接带 `?c=...` 挑战参数的完整分享链接（自动兼容根路径与 `/titan/` 子路径）
- * @param {{ titanCount: number, score: number, maxTier: number, difficultyId?: string }} summary
+ * @param {{ titanCount: number, score: number, maxTier: number, difficultyId?: string, versionId?: string, isCheatRun?: boolean }} summary
  * @param {string} [baseHref]
  * @returns {string}
  */
@@ -69,6 +83,8 @@ export function buildChallengeUrl(summary, baseHref) {
     s: summary.score,
     m: summary.maxTier,
     d: summary.difficultyId,
+    v: summary.versionId,
+    c: summary.isCheatRun ? 1 : 0,
   })
   const fallbackHref =
     typeof window !== 'undefined'
@@ -87,14 +103,16 @@ export function buildChallengeUrl(summary, baseHref) {
  */
 export function buildChallengeBannerText(challenge) {
   const iskText = formatIsk(challenge.s)
+  const verTag = challenge.v ? `[${getGameVersion(challenge.v).tag}]` : ''
   const diffTag =
     challenge.d && challenge.d !== DEFAULT_DIFFICULTY_ID
       ? `（${getDifficultyMode(challenge.d).name}）`
       : ''
+  const cheatTag = challenge.c ? '【作弊体验模式】' : ''
   if (challenge.t >= TITAN_FLEET_LIMIT) {
-    return `群友向你发起挑战${diffTag}：TA 刚刚合出了 ${TITAN_FLEET_LIMIT} 艘满编泰坦舰队（估值 ${iskText}），你能追平满编或超越估值吗？`
+    return `群友向你发起挑战${verTag}${diffTag}${cheatTag}：TA 刚刚合出了 ${TITAN_FLEET_LIMIT} 艘满编泰坦舰队（估值 ${iskText}），你能追平满编或超越估值吗？`
   }
-  return `群友向你发起挑战${diffTag}：TA 刚刚合出了 ${challenge.t} 艘泰坦（估值 ${iskText}），你能打败 TA 吗？`
+  return `群友向你发起挑战${verTag}${diffTag}${cheatTag}：TA 刚刚合出了 ${challenge.t} 艘泰坦（估值 ${iskText}），你能打败 TA 吗？`
 }
 
 /**
@@ -132,10 +150,13 @@ export function buildShareText(data) {
   const iskText = formatIsk(data.score)
   const emojiLine = buildFleetEmojiLine(titanCount, data.maxTier)
   const link = data.shareUrl
+  const verLabel = data.versionTag || (data.versionId ? getGameVersion(data.versionId).tag : '')
   const modeTag =
-    data.difficultyId && data.difficultyId !== DEFAULT_DIFFICULTY_ID
+    (verLabel ? `[${verLabel}]` : '') +
+    (data.difficultyId && data.difficultyId !== DEFAULT_DIFFICULTY_ID
       ? `（${getDifficultyMode(data.difficultyId).name}）`
-      : ''
+      : '') +
+    (data.isCheatRun ? '【作弊体验模式】' : '')
 
   if (titanCount === 0) {
     return (

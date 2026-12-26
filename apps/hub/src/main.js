@@ -1,6 +1,7 @@
 import './styles/hub.css'
 import {
   SITE_COMPLIANCE,
+  TITAN_PROMO_VIDEO,
   fetchGamePlayCount,
   getEveRenderUrls,
   initVisitorCounts,
@@ -127,8 +128,18 @@ function renderStatsAndGames() {
           `
         : ''
 
+      const promoUrl =
+        game.slug === 'titan' && /^https?:\/\//i.test(String(TITAN_PROMO_VIDEO?.url || '').trim())
+          ? String(TITAN_PROMO_VIDEO.url).trim()
+          : ''
+
       const ctaHtml = isLive
-        ? `<a class="game-card__cta game-card__cta--play" href="${game.path}">🚀 立即起航</a>`
+        ? promoUrl
+          ? `<div class="game-card__cta-row">
+              <a class="game-card__cta game-card__cta--play" href="${game.path}">🚀 立即起航</a>
+              <a class="game-card__cta game-card__cta--bili" href="${promoUrl}" target="_blank" rel="noopener noreferrer" title="${TITAN_PROMO_VIDEO.title}">▶ ${TITAN_PROMO_VIDEO.shortLabel}</a>
+            </div>`
+          : `<a class="game-card__cta game-card__cta--play" href="${game.path}">🚀 立即起航</a>`
         : `<button class="game-card__cta game-card__cta--soon" type="button" disabled>⏳ 船坞建造中，敬请期待</button>`
 
       return `

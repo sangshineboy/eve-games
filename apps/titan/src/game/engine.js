@@ -260,6 +260,8 @@ export class TitanDropEngine {
     this.bannerText = ''
     this.bannerLifeMs = 0
     this.bannerMaxMs = 2200
+    this.victoryFireworksMs = 0
+    this._victoryFireworkAccMs = 0
 
     this._bindCollisionEvents()
     this._emitStateChange()
@@ -2153,7 +2155,13 @@ export class TitanDropEngine {
     this.shakeIntensity = 12
     if (this.fleetFull) {
       this.bannerText = `满编 ${TITAN_FLEET_LIMIT} 艘泰坦舰队集结完毕！`
-      this.bannerLifeMs = 2600
+      this.bannerMaxMs = 3000
+      this.bannerLifeMs = 3000
+      this.victoryFireworksMs = 3000
+      this._victoryFireworkAccMs = 0
+      // 满编瞬间先在画面中上空连放两朵金色礼花，随后 3 秒冻结期内持续绽放烟花
+      this._launchVictoryFirework(GAME_CONFIG.WORLD_WIDTH * 0.34, GAME_CONFIG.WORLD_HEIGHT * 0.3)
+      this._launchVictoryFirework(GAME_CONFIG.WORLD_WIDTH * 0.66, GAME_CONFIG.WORLD_HEIGHT * 0.26)
     }
     this._emitStateChange()
     this.callbacks.onGameOver?.(this.getSummary())
@@ -2215,6 +2223,16 @@ export class TitanDropEngine {
     if (this.bannerLifeMs > 0) {
       this.bannerLifeMs = Math.max(0, this.bannerLifeMs - dt)
     }
+    if (this.victoryFireworksMs > 0) {
+      this.victoryFireworksMs = Math.max(0, this.victoryFireworksMs - dt)
+      this._victoryFireworkAccMs += dt
+      while (this._victoryFireworkAccMs >= 260 && this.victoryFireworksMs > 0) {
+        this._victoryFireworkAccMs -= 260
+        const fx = 56 + Math.random() * (GAME_CONFIG.WORLD_WIDTH - 112)
+        const fy = 86 + Math.random() * (GAME_CONFIG.WORLD_HEIGHT * 0.56)
+        this._launchVictoryFirework(fx, fy)
+      }
+    }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i]
@@ -2257,6 +2275,28 @@ export class TitanDropEngine {
       }
       ft.y += ft.vy * dt
     }
+  }
+
+  _launchVictoryFirework(x, y) {
+    const palettes = [
+      ['#ffffff', '#fef08a', '#facc15', '#fb923c'],
+      ['#ffffff', '#bae6fd', '#38bdf8', '#818cf8'],
+      ['#ffffff', '#fbcfe8', '#f472b6', '#fb7185'],
+      ['#ffffff', '#a7f3d0', '#34d399', '#facc15'],
+      ['#ffffff', '#e9d5ff', '#c084fc', '#38bdf8'],
+    ]
+    const colors = palettes[Math.floor(Math.random() * palettes.length)]
+    this._spawnFireworkBurst(x, y, 42, colors)
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 10,
+      maxRadius: 88 + Math.random() * 34,
+      color: colors[2],
+      lineWidth: 2.6,
+      life: 0,
+      maxLife: 620,
+    })
   }
 
   /**
