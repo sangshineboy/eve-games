@@ -95,10 +95,12 @@ export class GameRenderer {
    * 渲染完整一帧画面
    * @param {import('./engine.js').TitanDropEngine} engine
    * @param {number} nowMs
+   * @param {{ cleanSnapshot?: boolean }} [options]
    */
-  render(engine, nowMs) {
+  render(engine, nowMs, options = {}) {
     const ctx = this.ctx
     if (!ctx) return
+    const cleanSnapshot = Boolean(options.cleanSnapshot)
 
     const W = GAME_CONFIG.WORLD_WIDTH
     const H = GAME_CONFIG.WORLD_HEIGHT
@@ -111,8 +113,8 @@ export class GameRenderer {
     ctx.save()
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
 
-    // 轻微震屏偏移
-    if (engine.shakeIntensity > 0.1) {
+    // 轻微震屏偏移（战损海报截帧时保持严格居中不偏移）
+    if (!cleanSnapshot && engine.shakeIntensity > 0.1) {
       const sx = (Math.random() - 0.5) * engine.shakeIntensity
       const sy = (Math.random() - 0.5) * engine.shakeIntensity
       ctx.translate(sx, sy)
@@ -120,17 +122,19 @@ export class GameRenderer {
 
     this._drawBackdrop(ctx, W, H, engine, this._dilatedMs)
     this._drawDangerLine(ctx, W, engine, this._dilatedMs)
-    if (engine.isLanceAiming) {
-      this._drawLanceAimCorridor(ctx, engine, nowMs)
-    } else if (!engine.carrierAim) {
-      this._drawAimGuide(ctx, engine, nowMs)
+    if (!cleanSnapshot) {
+      if (engine.isLanceAiming) {
+        this._drawLanceAimCorridor(ctx, engine, nowMs)
+      } else if (!engine.carrierAim) {
+        this._drawAimGuide(ctx, engine, nowMs)
+      }
     }
     this._drawShips(ctx, engine, this._dilatedMs)
     if (engine.activeLance) {
       this._drawActiveLance(ctx, engine, nowMs)
     }
     drawSingleDoomsday(ctx, engine, getActiveFactionId(), nowMs)
-    this._drawEffects(ctx, W, H, engine)
+    this._drawEffects(ctx, W, H, engine, cleanSnapshot)
     drawCarrier(ctx, engine, nowMs)
 
     ctx.restore()
@@ -1089,7 +1093,7 @@ export class GameRenderer {
     ctx.restore()
   }
 
-  _drawEffects(ctx, W, H, engine) {
+  _drawEffects(ctx, W, H, engine, cleanSnapshot = false) {
     // 0. 末日武器虫洞传输轨迹（起止虫洞连线与出入口光点）
     if (!engine.blackHole && engine.wormholeBeams && engine.wormholeBeams.length > 0) {
       for (const b of engine.wormholeBeams) {
@@ -1181,7 +1185,7 @@ export class GameRenderer {
       ctx.save()
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
       const boxH = 38
-      const by = GAME_CONFIG.DANGER_LINE_Y + 26
+      const by = GAME_CONFIG.DANGER_LINE_Y - boxH / 2
       const grad = ctx.createLinearGradient(20, by, W - 20, by)
       grad.addColorStop(0, 'rgba(120, 53, 15, 0.05)')
       grad.addColorStop(0.2, 'rgba(120, 53, 15, 0.92)')
@@ -1207,8 +1211,8 @@ export class GameRenderer {
       ctx.restore()
     }
 
-    // 5. 全屏金色闪光 / 爆蛋红闪
-    if (engine.flashAlpha > 0.01) {
+    // 5. 全屏金色闪光 / 爆蛋红闪（战损图截帧时关闭全屏遮罩，保留清晰终局舰队布局）
+    if (!cleanSnapshot && engine.flashAlpha > 0.01) {
       ctx.save()
       ctx.globalAlpha = engine.flashAlpha
       ctx.fillStyle = engine.flashColor

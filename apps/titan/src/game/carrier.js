@@ -9,13 +9,16 @@ export const weapons = {
   bomb: { name:'铁骑轰炸', color:'#ffcf58', radius:120, duration:2000, hint:'秒杀巡洋及以下，重创战巡/战列' },
 }
 
-/** 定点击毁单次消耗：常规船 1 次；无畏炸弹秒杀小旗舰 5 次、大航 10 次、泰坦 20 次 */
+/** 定点击毁单次消耗：常规船 1 次；无畏炸弹秒杀旗舰按满血 5/10/20 次 × 当前血量百分比向上取整（最低 1 次） */
 export function strikeCost(body) {
   const tier = body?.plugin?.shipTier ?? 0
-  if (tier >= 10) return 20
-  if (tier === 9) return 10
-  if (tier === 8) return 5
-  return 1
+  const baseCost = tier >= 10 ? 20 : tier === 9 ? 10 : tier === 8 ? 5 : 1
+  if (baseCost === 1) return 1
+  const maxHp = body?.plugin?.maxHp || 0
+  const hp = typeof body?.plugin?.hp === 'number' ? body.plugin.hp : maxHp
+  if (maxHp <= 0) return baseCost
+  const hpRatio = Math.max(0, Math.min(1, hp / maxHp))
+  return Math.max(1, Math.ceil(baseCost * hpRatio))
 }
 
 export function carrierOrigin(game) {
@@ -50,7 +53,10 @@ export function aimCarrier(game, kind, x, y) {
   }
   if (kind === 'strike') {
     if (!game.strikeCharges) return false
-    game.carrierAim = {kind, x, y}
+    const prevIds = game.carrierAim?.kind === 'strike' && Array.isArray(game.carrierAim.selectedIds)
+      ? game.carrierAim.selectedIds
+      : []
+    game.carrierAim = { kind, x, y, selectedIds: prevIds }
     return true
   }
   if (!game.carrierCharges || game.carrierCooldown) return false
@@ -59,30 +65,97 @@ export function aimCarrier(game, kind, x, y) {
   return true
 }
 
+/** 获取当前多选定点击毁已选中的有效舰船列表与总消耗次数 */
+export function getStrikeSelection(game) {
+  const aim = game.carrierAim
+  if (!aim || aim.kind !== 'strike' || !Array.isArray(aim.selectedIds)) {
+    return { bodies: [], totalCost: 0 }
+  }
+  const bodies = []
+  const validIds = []
+  let totalCost = 0
+  for (const id of aim.selectedIds) {
+    const body = game.shipBodies.get(id)
+    if (!body) continue
+    validIds.push(id)
+    bodies.push(body)
+    totalCost += strikeCost(body)
+  }
+  aim.selectedIds = validIds
+  return { bodies, totalCost }
+}
+
+/** 切换多选定点击毁目标（点击已选中目标则取消选中；未选中则校验剩余次数后加入列表） */
+export function toggleStrikeSelection(game, body) {
+  const aim = game.carrierAim
+  if (!aim || aim.kind !== 'strike' || !body || !game.shipBodies.has(body.id)) {
+    return { ok: false, reason: 'invalid', bodies: [], totalCost: 0 }
+  }
+  const { bodies, totalCost } = getStrikeSelection(game)
+  const existingIdx = aim.selectedIds.indexOf(body.id)
+  if (existingIdx >= 0) {
+    aim.selectedIds.splice(existingIdx, 1)
+    const next = getStrikeSelection(game)
+    return { ok: true, action: 'removed', cost: strikeCost(body), ...next }
+  }
+  const cost = strikeCost(body)
+  if (totalCost + cost > game.strikeCharges) {
+    return {
+      ok: false,
+      reason: 'insufficient',
+      cost,
+      remaining: Math.max(0, game.strikeCharges - totalCost),
+      bodies,
+      totalCost,
+    }
+  }
+  aim.selectedIds.push(body.id)
+  const next = getStrikeSelection(game)
+  return { ok: true, action: 'added', cost, ...next }
+}
+
 export function fireCarrier(game, factionId = 'classic') {
   const aim = game.carrierAim
   if (!aim || !aimCarrier(game,aim.kind,aim.x,aim.y)) return false
-  if (aim.kind === 'strike' || aim.kind === 'single') {
+  if (aim.kind === 'single') {
     const body = strikeTarget(game, aim)
     if (!body) return false
-    if (aim.kind === 'single') {
-      const source = game.findLanceOriginTitan(body) || body
-      game.singleShots.push({
-        style: factionId, age: 0, radius: body.circleRadius,
-        originId: source.id, targetId: body.id,
-        from: { ...source.position }, to: { ...body.position },
-      })
-      game.lanceCharges--
-      game.lanceGraceMs = Math.max(game.lanceGraceMs, SINGLE_DURATION)
-    } else {
-      const cost = strikeCost(body)
-      if (game.strikeCharges < cost) return false
-      const isDreadbomb = cost >= 5
-      game.strikeCharges -= cost
+    const source = game.findLanceOriginTitan(body) || body
+    game.singleShots.push({
+      style: factionId, age: 0, radius: body.circleRadius,
+      originId: source.id, targetId: body.id,
+      from: { ...source.position }, to: { ...body.position },
+    })
+    game.lanceCharges--
+    game.lanceGraceMs = Math.max(game.lanceGraceMs, SINGLE_DURATION)
+    game.carrierAim = null
+    game._emitStateChange()
+    return true
+  }
+  if (aim.kind === 'strike') {
+    const selection = getStrikeSelection(game)
+    const targetsToKill = selection.bodies.length > 0
+      ? selection.bodies
+      : (() => {
+          const single = strikeTarget(game, aim)
+          return single ? [single] : []
+        })()
+    if (!targetsToKill.length) return false
+
+    const totalCost = targetsToKill.reduce((sum, b) => sum + strikeCost(b), 0)
+    if (game.strikeCharges < totalCost) return false
+    game.strikeCharges -= totalCost
+
+    let dreadbombCount = 0
+    let highestCapitalTier = 0
+    for (const body of targetsToKill) {
+      if (!game.shipBodies.has(body.id)) continue
+      const isDreadbomb = body.plugin.shipTier >= CAPITAL_MIN_TIER
       Matter.World.remove(game.matterEngine.world, body)
       game.shipBodies.delete(body.id)
       if (isDreadbomb) {
-        const tierLabel = body.plugin.shipTier >= 10 ? '泰坦' : body.plugin.shipTier === 9 ? '大航' : '小旗舰'
+        dreadbombCount += 1
+        if (body.plugin.shipTier > highestCapitalTier) highestCapitalTier = body.plugin.shipTier
         game.shakeIntensity = Math.max(game.shakeIntensity, 12)
         game.flashColor = '#fb923c'
         game.flashAlpha = Math.max(game.flashAlpha, 0.45)
@@ -97,13 +170,22 @@ export function fireCarrier(game, factionId = 'classic') {
           maxLife: 560,
         })
         game._spawnFireworkBurst(body.position.x, body.position.y, 48, ['#fff', '#fde047', '#fb923c', '#38bdf8'])
-        game.bannerText = `无畏炸弹 · 消耗 ${cost} 次秒杀${tierLabel}！`
-        game.bannerMaxMs = game.bannerLifeMs = 1500
-        game.callbacks.onWeaponKill?.()
       } else {
-        game.shakeIntensity = 3
-        game._spawnFireworkBurst(body.position.x, body.position.y, 24, [weapons.strike.color,'#fff','#fb923c'])
+        game.shakeIntensity = Math.max(game.shakeIntensity, 3)
+        game._spawnFireworkBurst(body.position.x, body.position.y, 24, [weapons.strike.color, '#fff', '#fb923c'])
       }
+    }
+    if (dreadbombCount > 0) {
+      const tierLabel = highestCapitalTier >= 10 ? '泰坦' : highestCapitalTier === 9 ? '大航' : '小旗舰'
+      game.bannerText =
+        targetsToKill.length > 1
+          ? `无畏炸弹齐射 · 消耗 ${totalCost} 次击毁 ${targetsToKill.length} 艘舰船！`
+          : `无畏炸弹 · 消耗 ${totalCost} 次秒杀${tierLabel}！`
+      game.bannerMaxMs = game.bannerLifeMs = 1500
+      game.callbacks.onWeaponKill?.()
+    } else if (targetsToKill.length > 1) {
+      game.bannerText = `定点击毁齐射 · 已击毁 ${targetsToKill.length} 艘舰船`
+      game.bannerMaxMs = game.bannerLifeMs = 1300
     }
     game.carrierAim = null
     game._emitStateChange()

@@ -24,6 +24,11 @@ const DEFAULT_RECORD = {
   bestTier: 0,
   totalGames: 0,
   totalTitans: 0,
+  bestPosterDataUrl: '',
+  bestFactionId: DEFAULT_FACTION_ID,
+  bestVersionId: CURRENT_VERSION_ID,
+  bestFleetFull: false,
+  bestTime: 0,
 }
 
 function getRecordKey(difficultyId = DEFAULT_DIFFICULTY_ID) {
@@ -181,6 +186,14 @@ function parseRecordJson(raw) {
     bestTier: Math.max(0, Math.min(10, Math.floor(Number(parsed.bestTier) || 0))),
     totalGames: Math.max(0, Math.floor(Number(parsed.totalGames) || 0)),
     totalTitans: Math.max(0, Math.floor(Number(parsed.totalTitans) || 0)),
+    bestPosterDataUrl:
+      typeof parsed.bestPosterDataUrl === 'string' && parsed.bestPosterDataUrl.startsWith('data:image/')
+        ? parsed.bestPosterDataUrl
+        : '',
+    bestFactionId: getFactionSkin(parsed.bestFactionId || DEFAULT_FACTION_ID).id,
+    bestVersionId: getGameVersion(parsed.bestVersionId || CURRENT_VERSION_ID).id,
+    bestFleetFull: Boolean(parsed.bestFleetFull),
+    bestTime: Math.max(0, Number(parsed.bestTime) || 0),
   }
 }
 
@@ -261,6 +274,39 @@ export function attachRecentRunPoster(runTime, posterDataUrl) {
 }
 
 /**
+ * 为指定难度的历史最高记录挂接战报截图（Data URL）
+ * @param {string} difficultyId
+ * @param {string} posterDataUrl
+ * @param {{ factionId?: string, versionId?: string, fleetFull?: boolean, time?: number }} [meta]
+ * @returns {boolean}
+ */
+export function attachBestRecordPoster(difficultyId, posterDataUrl, meta = {}) {
+  if (
+    typeof localStorage === 'undefined' ||
+    typeof posterDataUrl !== 'string' ||
+    !posterDataUrl.startsWith('data:image/')
+  ) {
+    return false
+  }
+  const modeId = getDifficultyMode(difficultyId || DEFAULT_DIFFICULTY_ID).id
+  const current = loadBestRecord(modeId)
+  const next = {
+    ...current,
+    bestPosterDataUrl: posterDataUrl,
+    bestFactionId: getFactionSkin(meta.factionId || current.bestFactionId).id,
+    bestVersionId: getGameVersion(meta.versionId || current.bestVersionId).id,
+    bestFleetFull: Boolean(meta.fleetFull ?? current.bestFleetFull),
+    bestTime: Number.isFinite(meta.time) ? meta.time : Date.now(),
+  }
+  try {
+    localStorage.setItem(getRecordKey(modeId), JSON.stringify(next))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * 根据本局结算更新对应难度的历史最高记录
  * @param {{ score: number, titanCount: number, maxTier: number, difficultyId?: string, factionId?: string, versionId?: string, durationMs?: number }} summary
  * @param {string} [difficultyId]
@@ -272,6 +318,7 @@ export function saveRunToRecord(summary, difficultyId) {
   const isNewTitanRecord = summary.titanCount > prev.bestTitans && summary.titanCount > 0
 
   const next = {
+    ...prev,
     bestScore: Math.max(prev.bestScore, Math.round(summary.score || 0)),
     bestTitans: Math.max(prev.bestTitans, Math.floor(summary.titanCount || 0)),
     bestTier: Math.max(prev.bestTier, Math.floor(summary.maxTier || 0)),

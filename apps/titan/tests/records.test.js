@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { attachRecentRunPoster, loadRecentRuns, loadBestRecord, saveRunToRecord } from '../src/utils/storage.js'
+import { attachBestRecordPoster, attachRecentRunPoster, loadRecentRuns, loadBestRecord, saveRunToRecord } from '../src/utils/storage.js'
 
 it('最近三局按结算倒序跨难度保存，历史最高独立保留', () => {
   const data = new Map([['eve_titan_drop_record_v1', '{"bestScore":900}']])
@@ -84,6 +84,21 @@ it('最近三局支持挂接并读取战报截图，配额紧张时自动清理�
     expect(afterQuota[0].posterDataUrl).toBe(bigPoster)
     expect(afterQuota[0].fleetFull).toBe(true)
     expect(afterQuota[1].posterDataUrl).toBe('')
+
+    // 历史最高战绩同步支持挂接并读取战报截图
+    quotaBytes = Infinity
+    expect(
+      attachBestRecordPoster('normal', 'data:image/jpeg;base64,BEST999', {
+        factionId: 'amarr',
+        versionId: '2.1',
+        fleetFull: true,
+        time: r3.runTime,
+      })
+    ).toBe(true)
+    const bestNormal = loadBestRecord('normal')
+    expect(bestNormal.bestPosterDataUrl).toBe('data:image/jpeg;base64,BEST999')
+    expect(bestNormal.bestFactionId).toBe('amarr')
+    expect(bestNormal.bestFleetFull).toBe(true)
   } finally {
     nowSpy.mockRestore()
     vi.unstubAllGlobals()

@@ -1,4 +1,4 @@
-import { singleDamage, strikeCost, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
+import { getStrikeSelection, singleDamage, strikeCost, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
 
 const tau = 2*Math.PI
 function ring(ctx,p,r,fill=false) {
@@ -82,17 +82,72 @@ export function drawCarrier(ctx,game,now) {
   const a=game.carrierAim || game.carrierAction
   if(!a) return
   if (a.kind === 'strike' || a.kind === 'single') {
+    if (a.kind === 'strike') {
+      const { bodies: selectedBodies, totalCost } = getStrikeSelection(game)
+      const selectedSet = new Set(selectedBodies.map((b) => b.id))
+      // 绘制所有已勾选的多选目标锁定环与序号/消耗标签
+      selectedBodies.forEach((body, idx) => {
+        const c = body.position
+        const br = body.circleRadius + 4
+        const bCost = strikeCost(body)
+        const isCap = body.plugin.shipTier >= 8
+        ctx.save()
+        ctx.lineWidth = 2.4
+        ctx.strokeStyle = isCap ? '#facc15' : '#67e8f9'
+        ctx.fillStyle = isCap ? '#facc1538' : '#22d3ee38'
+        ring(ctx, c, br, true)
+        const tag = isCap ? `无畏 -${bCost}` : `#${idx + 1}`
+        const tw = isCap ? 74 : 30
+        ctx.fillStyle = isCap ? '#1c1204ee' : '#062033ee'
+        ctx.fillRect(c.x - tw / 2, c.y - 11, tw, 22)
+        ctx.fillStyle = isCap ? '#fde047' : '#a5f3fc'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.font = 'bold 12px sans-serif'
+        ctx.fillText(tag, c.x, c.y)
+        ctx.restore()
+      })
+
+      // 绘制当前悬停/瞄准目标（未在已选列表中时）
+      const hover = strikeTarget(game, a)
+      if (hover && !selectedSet.has(hover.id)) {
+        const c = hover.position
+        const hr = hover.circleRadius + 4
+        const hCost = strikeCost(hover)
+        const isCap = hover.plugin.shipTier >= 8
+        const canAfford = totalCost + hCost <= game.strikeCharges
+        ctx.save()
+        ctx.lineWidth = 2
+        ctx.setLineDash([5, 4])
+        ctx.strokeStyle = canAfford ? (isCap ? '#facc15' : '#67e8f9') : '#ff9386'
+        ctx.fillStyle = canAfford ? (isCap ? '#facc1526' : '#22d3ee26') : '#ff938626'
+        ring(ctx, c, hr, true)
+        ctx.setLineDash([])
+        if (isCap || !canAfford) {
+          const label = canAfford ? `无畏炸弹 -${hCost}` : `需 ${hCost} 次`
+          const boxW = canAfford ? 96 : 64
+          ctx.fillStyle = canAfford ? '#1c1204ee' : '#2a0a0aee'
+          ctx.fillRect(c.x - boxW / 2, c.y - 12, boxW, 24)
+          ctx.fillStyle = canAfford ? '#fde047' : '#fca5a5'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.font = 'bold 13px sans-serif'
+          ctx.fillText(label, c.x, c.y)
+        }
+        ctx.restore()
+      }
+      return
+    }
+
     const target = strikeTarget(game,a)
     const center = target?.position ?? a
     const r = target ? target.circleRadius + 4 : 12
-    const cost = target && a.kind === 'strike' ? strikeCost(target) : 1
-    const canAfford = !target || a.kind !== 'strike' || game.strikeCharges >= cost
     ctx.save()
     ctx.lineWidth = 2
-    ctx.strokeStyle = target && canAfford ? (cost >= 5 ? '#facc15' : '#67e8f9') : '#ff9386'
-    ctx.fillStyle = cost >= 5 && canAfford ? '#facc1533' : '#22d3ee33'
-    ring(ctx,center,r,Boolean(target && canAfford))
-    if (target && a.kind === 'single') {
+    ctx.strokeStyle = target ? '#67e8f9' : '#ff9386'
+    ctx.fillStyle = '#22d3ee33'
+    ring(ctx,center,r,Boolean(target))
+    if (target) {
       const hits = Math.ceil(target.plugin.hp / singleDamage(target))
       ctx.fillStyle = '#140c1bee'
       ctx.fillRect(center.x-34,center.y-12,68,24)
@@ -101,16 +156,6 @@ export function drawCarrier(ctx,game,now) {
       ctx.textBaseline = 'middle'
       ctx.font = 'bold 14px sans-serif'
       ctx.fillText('还需 ' + hits + ' 发',center.x,center.y)
-    } else if (target && a.kind === 'strike' && cost >= 5) {
-      const label = canAfford ? `无畏炸弹 -${cost}` : `需 ${cost} 次`
-      const boxW = canAfford ? 96 : 64
-      ctx.fillStyle = canAfford ? '#1c1204ee' : '#2a0a0aee'
-      ctx.fillRect(center.x - boxW / 2, center.y - 12, boxW, 24)
-      ctx.fillStyle = canAfford ? '#fde047' : '#fca5a5'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.fillText(label, center.x, center.y)
     }
     ctx.translate(center.x,center.y)
     for (let i=0; i<4; i++) {

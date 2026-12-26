@@ -1,4 +1,4 @@
-import { strikeCost, strikeTarget, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
+import { getStrikeSelection, strikeCost, strikeTarget, toggleStrikeSelection, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -56,6 +56,7 @@ import {
   decodeChallenge,
 } from './utils/share.js'
 import {
+  attachBestRecordPoster,
   attachRecentRunPoster,
   clearAutosaveState,
   loadAutosaveState,
@@ -708,8 +709,8 @@ function openKillmailModal(summary) {
   lastSummary = summary
   latestPosterDataUrl = ''
 
-  // 先确保画布绘出最终定格帧，供战损海报截取
-  renderer.render(engine, performance.now())
+  // 先确保画布绘出无红闪、无震屏偏移的清晰终局舰队布局帧，供战损海报截取
+  renderer.render(engine, performance.now(), { cleanSnapshot: true })
 
   const { record, isNewScoreRecord, isNewTitanRecord, runTime } = saveRunToRecord(
     { ...summary, factionId: activeFactionId },
@@ -729,6 +730,14 @@ function openKillmailModal(summary) {
   })
   if (archivePosterUrl) {
     attachRecentRunPoster(runTime, archivePosterUrl)
+    if (isNewScoreRecord || isNewTitanRecord || !record.bestPosterDataUrl) {
+      attachBestRecordPoster(activeDifficultyId, archivePosterUrl, {
+        factionId: activeFactionId,
+        versionId: summary.versionId || activeVersionId,
+        fleetFull: summary.fleetFull,
+        time: runTime,
+      })
+    }
   }
 
   const highestShip = getFactionShipConfig(summary.maxTier, activeFactionId)
@@ -872,27 +881,18 @@ const engine = new TitanDropEngine({
     }
   },
   onMerge: ({ newTier, combo, isTitan }) => {
-    if (newTier === 8 && engine.carrierEnabled) showToast('小旗舰就绪 · 定点击毁 ×' + engine.strikeCharges, 1800)
-    if (newTier === 9 && engine.carrierEnabled) showToast('大航就绪 · 铁骑轰炸 ×' + engine.carrierCharges, 2200)
     if (!isTitan) {
       sound.playMerge(newTier, combo)
     }
     scheduleAutosave(350)
   },
-  onTitanForged: ({ titanCount, lanceCharges, shakeCharges }) => {
+  onTitanForged: () => {
     sound.playTitanFanfare()
     els.titanStatCard.classList.remove('is-celebrating')
     void els.titanStatCard.offsetWidth
     els.titanStatCard.classList.add('is-celebrating')
     if (engine.fleetFull) return
     scheduleAutosave(300)
-    const verCfg = getGameVersion(activeVersionId)
-    showToast(
-      verCfg.features.enableTitanWeapons
-        ? `👑 合出第 ${titanCount} 艘泰坦！末日充能 ×${lanceCharges}，引力振荡 ×${shakeCharges}`
-        : `👑 恭喜！已成功手搓第 ${titanCount} 艘泰坦！`,
-      3400
-    )
   },
   onFighterMissile: (idx) => sound.playFighterMissile(idx),
   onWeaponImpact: () => sound.playWeaponImpact(),
@@ -986,7 +986,10 @@ function bindCanvasPointerControls() {
   for (const btn of carrierButtons) {
     const kind = btn.dataset.carrier
     btn.style.setProperty('--weapon', weapons[kind].color)
-    btn.title = kind === 'strike' ? '每合成一艘小旗舰可击毁一艘战列舰或更小的舰船' : '每合成一艘大航获得 1 次轰炸，合成泰坦后仍可使用剩余次数'
+    btn.title =
+      kind === 'strike'
+        ? '定点击毁：支持连续多选一并击毁（常规船 1 次；旗舰按剩余血量百分比发动无畏炸弹 5/10/20 次）'
+        : '铁骑轰炸：每合成 1 艘大航充能 1 次（上限 4 次，冷却 5 秒），秒杀巡洋及以下，对战巡/战列造成 150 点重创'
     btn.onclick = () => {
       sound.unlock()
       if (engine.carrierAim?.kind === kind) engine.carrierAim = null
@@ -1020,21 +1023,22 @@ function bindCanvasPointerControls() {
       els.shakeBar.classList.toggle('weapon-aim', aiming)
     }
     if (aiming) {
-      const aimPrompt =
-        kind === 'strike'
-          ? engine.strikeCharges >= 5
-            ? ' · 常规船 1 次 / 无畏炸弹秒旗舰 5·10·20 次'
-            : ' · 请瞄准战列及以下的舰船'
-          : kind === 'single'
-            ? ' · 请瞄准旗舰及以上的舰船'
-            : ' · 请瞄准'
-      const strikeSelectedLabel =
-        kind === 'strike' && target && strikeCost(target) >= 5
-          ? `无畏炸弹 · 消耗 ${strikeCost(target)} 次秒杀旗舰`
-          : (weapons[kind]?.name || names[kind]) + ' · 可调整'
-      const label = selected ? strikeSelectedLabel : (weapons[kind]?.name || names[kind]) + aimPrompt
-      if ($('aim-label').textContent !== label) $('aim-label').textContent = label
-      confirm.disabled = !selected || activePointerId !== null
+      if (kind === 'strike') {
+        const { bodies, totalCost } = getStrikeSelection(engine)
+        selected = bodies.length > 0
+        const label = selected
+          ? `定点击毁 · 已选 ${bodies.length} 艘（消耗 ${totalCost}/${engine.strikeCharges} 次，可继续多选）`
+          : engine.strikeCharges >= 5
+            ? '定点击毁 · 可连续点选多艘舰船（常规 1 次 / 无畏炸弹秒旗舰）'
+            : '定点击毁 · 可连续点选多艘常规船（再点取消）'
+        if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        confirm.disabled = !selected || activePointerId !== null
+      } else {
+        const aimPrompt = kind === 'single' ? ' · 请瞄准旗舰及以上的舰船' : ' · 请瞄准'
+        const label = (weapons[kind]?.name || names[kind]) + (selected ? ' · 可调整' : aimPrompt)
+        if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+        confirm.disabled = !selected || activePointerId !== null
+      }
     }
   }
   refreshWeaponAim = syncWeaponAim
@@ -1158,15 +1162,24 @@ function bindCanvasPointerControls() {
       if (engine.carrierAim) moveTarget(e)
       else engine.setLanceAimTarget(pt.x, pt.y)
       selected = insideCanvas
-      if (selected && (gesture === 'strike' || gesture === 'single')) {
-        target = strikeTarget(engine,engine.carrierAim)
+      if (gesture === 'strike') {
+        if (insideCanvas) {
+          const hit = strikeTarget(engine, engine.carrierAim)
+          if (hit) {
+            const res = toggleStrikeSelection(engine, hit)
+            if (!res.ok && res.reason === 'insufficient') {
+              showToast(`💣 次数不足：锁定该船需 ${res.cost} 次（当前剩余可用 ${res.remaining} 次）`, 1800)
+            } else if (res.ok) {
+              sound.playUiClick()
+            }
+          }
+        }
+        selected = getStrikeSelection(engine).bodies.length > 0
+      } else if (selected && gesture === 'single') {
+        target = strikeTarget(engine, engine.carrierAim)
         if (!target) {
           selected = false
           showToast(weapons[gesture].hint, 1300)
-        } else if (gesture === 'strike' && engine.strikeCharges < strikeCost(target)) {
-          const need = strikeCost(target)
-          selected = false
-          showToast(`💣 无畏炸弹秒杀该旗舰需 ${need} 次定点击毁（当前仅 ${engine.strikeCharges} 次）`, 1800)
         } else {
           selected = true
         }
@@ -1267,8 +1280,57 @@ function showRecords() {
   }
   for (const mode of DIFFICULTY_MODES) {
     const record = loadBestRecord(mode.id)
-    addRow(best, mode.name + ' · ' + formatIsk(record.bestScore),
-      '单局最多 ' + record.bestTitans + ' 艘泰坦 · 最高 Lv.' + record.bestTier + ' · 共 ' + record.totalGames + ' 局')
+    const title = mode.name + ' · ' + formatIsk(record.bestScore)
+    const details =
+      '单局最多 ' + record.bestTitans + ' 艘泰坦 · 最高 Lv.' + record.bestTier + ' · 共 ' + record.totalGames + ' 局'
+    if (record.totalGames > 0 || record.bestScore > 0) {
+      const row = document.createElement('div')
+      row.className = 'record-run-row'
+      const info = document.createElement('div')
+      info.className = 'record-run-row__info'
+      const heading = document.createElement('strong')
+      const sub = document.createElement('span')
+      heading.textContent = title
+      sub.textContent = details
+      info.append(heading, sub)
+
+      const posterBtn = document.createElement('button')
+      posterBtn.type = 'button'
+      posterBtn.className = 'record-poster-btn'
+      posterBtn.textContent = record.bestPosterDataUrl ? '🖼️ 战报截图' : '🖼️ 生成战报'
+      posterBtn.addEventListener('click', () => {
+        sound.playUiClick()
+        const dataUrl =
+          record.bestPosterDataUrl ||
+          generateKillmailPoster({
+            summary: {
+              score: record.bestScore,
+              titanCount: record.bestTitans,
+              maxTier: record.bestTier,
+              difficultyId: mode.id,
+              versionId: record.bestVersionId,
+              fleetFull: record.bestFleetFull,
+            },
+            bestRecord: record,
+            factionId: record.bestFactionId,
+          })
+        if (!dataUrl) {
+          showToast('战报截图加载失败，请重试')
+          return
+        }
+        const ext = dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'
+        latestPosterDataUrl = dataUrl
+        latestPosterFileName = `合成大泰坦-历史最高-${mode.shortName}.${ext}`
+        reopenRecordsAfterPoster = true
+        recordsDialog.close()
+        els.posterPreviewImg.src = dataUrl
+        els.posterModal.hidden = false
+      })
+      row.append(info, posterBtn)
+      best.append(row)
+    } else {
+      addRow(best, title, details)
+    }
   }
   const runs = loadRecentRuns()
   if (!runs.length) recent.textContent = '完成一局后，这里会显示结算记录。'
@@ -1524,8 +1586,8 @@ function bindUiEvents() {
     const reaperLabel = getFactionReaperConfig(activeFactionId).name.replace(/^「[^」]+」/, '')
     const map = {
       strike: {
-        title: '定点击毁 · 小旗舰技能（含无畏炸弹）',
-        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。消耗 1 次可秒杀任意 Lv.0～7 战列及以下舰船；攒够 5 / 10 / 20 次可直接发动无畏炸弹秒杀小旗舰 / 大航 / 泰坦（不计分）。',
+        title: '定点击毁 · 支持多选与无畏炸弹',
+        desc: '每合成 1 艘小旗舰（Lv.8）获得 1 次。瞄准时可连续点选多艘舰船一并齐射（再点可取消）：常规船 1 次，旗舰按剩余血量百分比动态计算无畏炸弹消耗（满血 5 / 10 / 20 次，最低 1 次，不计分）。',
       },
       bomb: {
         title: '铁骑轰炸 · 大航技能',
@@ -1823,7 +1885,6 @@ function bindUiEvents() {
         await navigator.share({
           title: '《合成大泰坦》战报挑战',
           text: shareText,
-          url: shareUrl,
         })
         shared = true
       } catch (err) {
@@ -1884,6 +1945,7 @@ function bindUiEvents() {
   els.btnSavePoster.addEventListener('click', () => {
     if (!lastSummary) return
     sound.playUiClick()
+    renderer.render(engine, performance.now(), { cleanSnapshot: true })
     latestPosterDataUrl = generateKillmailPoster({
       boardCanvas: els.canvas,
       summary: lastSummary,

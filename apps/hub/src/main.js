@@ -70,7 +70,13 @@ function bindFallbackImg(imgEl, urls) {
 
 function renderStatsAndGames() {
   const summaries = loadAllGameHubSummaries()
-  const liveGames = gamesCatalog.filter((g) => g.status === 'live')
+  const visibleGames = gamesCatalog.filter((g) => !g.hidden)
+  const liveGames = visibleGames.filter((g) => g.status === 'live')
+  const hasComingSoon = visibleGames.some((g) => g.status === 'coming_soon')
+  if (els.filterTabs) {
+    els.filterTabs.hidden = !hasComingSoon
+    if (!hasComingSoon) activeFilter = 'all'
+  }
   const totalPlays = Object.values(summaries).reduce(
     (sum, item) => sum + (Number(item?.totalPlays) || 0),
     0
@@ -85,8 +91,8 @@ function renderStatsAndGames() {
 
   const filtered =
     activeFilter === 'all'
-      ? gamesCatalog
-      : gamesCatalog.filter((g) => g.status === activeFilter)
+      ? visibleGames
+      : visibleGames.filter((g) => g.status === activeFilter)
 
   els.gamesGrid.innerHTML = filtered
     .map((game) => {

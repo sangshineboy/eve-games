@@ -118,8 +118,8 @@ export class TitanDropEngine {
 
     this.matterEngine = Engine.create({
       gravity: { x: 0, y: 1.55, scale: 0.001 },
-      positionIterations: 8,
-      velocityIterations: 6,
+      positionIterations: 12,
+      velocityIterations: 8,
       constraintIterations: 2,
     })
     this.matterEngine.timing.timeScale = 1
@@ -129,7 +129,7 @@ export class TitanDropEngine {
     const T = WALL_THICKNESS
     const wallOpts = {
       isStatic: true,
-      restitution: 0.14,
+      restitution: 0.04,
       friction: 0.45,
       frictionStatic: 0.6,
       label: 'wall',
@@ -283,12 +283,12 @@ export class TitanDropEngine {
     )
 
     const body = Bodies.circle(clampedX, clampedY, ship.radius, {
-      restitution: 0.18,
-      friction: 0.34,
-      frictionStatic: 0.5,
-      frictionAir: 0.008,
-      density: 0.0016 + tier * 0.00018,
-      slop: 0.02,
+      restitution: 0.05,
+      friction: 0.36,
+      frictionStatic: 0.55,
+      frictionAir: 0.012,
+      density: 0.0022 / (1 + tier * 0.09),
+      slop: 0.08,
       label: `ship-${ship.id}`,
       plugin: {
         shipTier: tier,
@@ -1379,9 +1379,15 @@ export class TitanDropEngine {
         this.score += newShip.score
         const isTitan = newTier === TITAN_TIER
 
-        if (newTier === CAPITAL_MIN_TIER && this.carrierEnabled) this.strikeCharges++
+        if (newTier === CAPITAL_MIN_TIER && this.carrierEnabled) {
+          this.strikeCharges++
+          this.bannerText = `小旗舰就绪 · 定点击毁 ×${this.strikeCharges}`
+          this.bannerMaxMs = this.bannerLifeMs = 2000
+        }
         if (newTier === 9 && this.carrierEnabled) {
           this.carrierCharges = Math.min(4, this.carrierCharges + 1)
+          this.bannerText = `大航就绪 · 铁骑轰炸 ×${this.carrierCharges}`
+          this.bannerMaxMs = this.bannerLifeMs = 2200
         }
         if (isTitan) {
           this.titanCount += 1
@@ -1541,10 +1547,13 @@ export class TitanDropEngine {
 
   _spawnTitanCelebration(x, y) {
     const titanShip = getShipConfig(TITAN_TIER)
+    const verCfg = getGameVersion(this.versionId)
     this.flashColor = '#facc15'
     this.flashAlpha = 0.84
     this.shakeIntensity = 13
-    this.bannerText = `泰坦装配完成！已合出第 ${this.titanCount} 艘泰坦`
+    this.bannerText = verCfg.features.enableTitanWeapons
+      ? `👑 第 ${this.titanCount} 艘泰坦 · 末日 ×${this.lanceCharges} · 振荡 ×${this.shakeCharges}`
+      : `👑 泰坦装配完成！已合出第 ${this.titanCount} 艘泰坦`
     this.bannerMaxMs = 2800
     this.bannerLifeMs = 2800
 
