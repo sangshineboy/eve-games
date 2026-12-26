@@ -123,7 +123,7 @@ export function buildFleetEmojiLine(titanCount, maxTier) {
 
 /**
  * 生成分级 QQ 群战绩分享文案（严格按 0 艘 / 1 艘 / 2 艘及以上三档区分）
- * @param {{ titanCount: number, score: number, maxTier: number, shareUrl: string, difficultyId?: string }} data
+ * @param {{ titanCount: number, score: number, maxTier: number, shareUrl: string, fleetFull?: boolean, difficultyId?: string }} data
  * @returns {string}
  */
 export function buildShareText(data) {

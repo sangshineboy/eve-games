@@ -65,22 +65,12 @@ function play({ diff, version = '2.0', strategy, seed, maxMinutes = 25, useTools
     if (eng.titanCount > lastTitans) { titanTimes.push(Math.round(t / 1000)); lastTitans = eng.titanCount }
 
     if (useTools) {
-      // 大航优先配对，否则在警戒时选择最高船附近清场或聚拢。
-      if(eng.carrierCharges && !eng.carrierCooldown && !eng.activeLance){
-        const ships=[...eng.shipBodies.values()]
-        const caps=ships.filter(b=>b.plugin.shipTier===9)
-        let kind,pt
-        if(caps.length>=2 && Math.abs(caps[0].position.x-caps[1].position.x)<=260){
-          pt={x:(caps[0].position.x+caps[1].position.x)/2,y:(caps[0].position.y+caps[1].position.y)/2}
-          if(targets(eng,{kind:'paint',...pt}).some(t=>t.body.plugin.shipTier===9))kind='paint'
-        }
-        if(!kind && eng.dangerStatus!=='safe'){
-          pt=ships.reduce((a,b)=>a.position.y<b.position.y?a:b).position
-          kind=targets(eng,{kind:'bomb',...pt}).length>=3?'bomb':'pull'
-        }
-        if(kind && aimCarrier(eng,kind,pt.x,pt.y) && fireCarrier(eng)){
-          if(kind==='paint')paint++;else if(kind==='bomb')bomb++;else pull++
-        }
+      // 越线时轰炸最高处的密集船群。
+      if (eng.carrierCharges && !eng.carrierCooldown && !eng.activeLance &&
+          eng.dangerStatus !== 'safe' && eng.shipBodies.size) {
+        const pt = [...eng.shipBodies.values()].reduce((a,b) => a.position.y < b.position.y ? a : b).position
+        if (targets(eng, {kind: 'bomb', ...pt}).length >= 3 &&
+            aimCarrier(eng, 'bomb', pt.x, pt.y) && fireCarrier(eng)) bomb++
       }
       if (eng.dangerStatus !== 'safe' && eng.shakeCharges > 0 && eng.shakeCooldownMs <= 0) {
         if (eng.triggerShake()) shakesUsed++
@@ -113,7 +103,7 @@ function play({ diff, version = '2.0', strategy, seed, maxMinutes = 25, useTools
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=')))
 const N = Number(args.n || 12)
-const configs = (args.cfg || 'normal:greedy:1.0,normal:greedy:2.1').split(',')
+const configs = (args.cfg || 'normal:greedy:1.0,normal:greedy:2.0').split(',')
 for (const c of configs) {
   const [diff, strategy, version = '2.0', tools = '1'] = c.split(':')
   if (!GAME_VERSIONS.some(v => v.id === version)) throw new Error('不支持的游戏版本 ' + version)

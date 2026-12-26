@@ -272,7 +272,7 @@ export function generateKillmailPoster(options) {
     ctx.fillStyle = '#cbd5e1'
     ctx.font = '600 18px "JetBrains Mono", "Microsoft YaHei", sans-serif'
     ctx.fillText(
-      `历史最佳：${bestRecord.bestTitans} 艘泰坦 · ${formatIsk(bestRecord.bestScore)}`,
+      `最多 ${bestRecord.bestTitans} 艘泰坦 · 最高估值 ${formatIsk(bestRecord.bestScore)}`,
       infoX,
       cardY + 258
     )

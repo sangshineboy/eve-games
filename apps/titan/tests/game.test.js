@@ -1150,6 +1150,8 @@ it('战败后分享复活每局仅限 1 次，清理顶部常规船并持久化�
   const restored = new TitanDropEngine({ versionId: '2.0' })
   expect(restored.importSaveState(engine.exportSaveState())).toBe(true)
   expect(restored.reviveUsed).toBe(true)
+  expect(restored.runId).toBe(engine.runId)
+  expect(restored.shakeGraceMs).toBe(3500)
   restored.triggerGameOver()
   expect(restored.revive()).toBe(false)
   expect(restored.isGameOver).toBe(true)
@@ -1160,4 +1162,44 @@ it('战败后分享复活每局仅限 1 次，清理顶部常规船并持久化�
   winner.triggerGameOver()
   expect(winner.fleetFull).toBe(true)
   expect(winner.revive()).toBe(false)
+})
+
+it('复活清空场上所有舰船后仍可以续盘，并保留剩余保护时间', () => {
+  const game = new TitanDropEngine()
+  game.spawnShipBody(2, 100, 80)
+  game.dropCount = 1
+  game.triggerGameOver()
+  expect(game.revive()).toBe(true)
+  game.step(50)
+  expect(game.shipBodies.size).toBe(0)
+  const restored = new TitanDropEngine()
+  expect(restored.importSaveState(game.exportSaveState())).toBe(true)
+  expect(restored.shakeGraceMs).toBe(3450)
+  expect(restored.reviveUsed).toBe(true)
+})
+
+it('复活时旗舰按吨位从底向上重排（泰坦/大航/小旗舰沉底），常规舰船经虫洞重置且不消耗引力振荡次数', () => {
+  const game = new TitanDropEngine({ versionId: '2.0', rng: () => 0.42 })
+  const topTitan = game.spawnShipBody(10, 210, 130, { isFromMerge: true })
+  const topSuper = game.spawnShipBody(9, 120, 150, { isFromMerge: true })
+  const topCap = game.spawnShipBody(8, 310, 160, { isFromMerge: true })
+  const lowSub = game.spawnShipBody(4, 210, 540, { isFromMerge: true })
+  game.dropCount = 6
+  const shakesBefore = game.shakeCharges
+
+  game.triggerGameOver()
+  expect(game.revive()).toBe(true)
+
+  // 不消耗引力振荡器次数
+  expect(game.shakeCharges).toBe(shakesBefore)
+  // 所有旗舰均已沉底离开警戒线，泰坦稳居最底部
+  expect(topTitan.position.y).toBeGreaterThan(500)
+  expect(topSuper.position.y).toBeGreaterThan(380)
+  expect(topCap.position.y).toBeGreaterThan(300)
+  expect(topTitan.position.y - topTitan.circleRadius).toBeGreaterThan(GAME_CONFIG.DANGER_LINE_Y)
+  expect(topSuper.position.y - topSuper.circleRadius).toBeGreaterThan(GAME_CONFIG.DANGER_LINE_Y)
+  expect(topCap.position.y - topCap.circleRadius).toBeGreaterThan(GAME_CONFIG.DANGER_LINE_Y)
+  // 常规舰船保留并触发虫洞重排轨迹
+  expect(game.shipBodies.has(lowSub.id)).toBe(true)
+  expect(game.wormholeBeams.length).toBeGreaterThanOrEqual(1)
 })

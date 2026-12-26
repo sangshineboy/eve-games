@@ -19,6 +19,8 @@ const DIFFICULTY_STORAGE_KEY = 'eve_titan_drop_difficulty_v1'
 const VERSION_STORAGE_KEY = 'eve_titan_drop_version_v1'
 
 const DEFAULT_RECORD = {
+  bestRun: null,
+  lastRuns: {},
   bestScore: 0,
   bestTitans: 0,
   bestTier: 0,
@@ -185,6 +187,9 @@ function parseRecordJson(raw) {
   if (!raw) return null
   const parsed = JSON.parse(raw)
   return {
+    bestRun: Number.isFinite(parsed.bestRun?.score) && Number.isFinite(parsed.bestRun?.titanCount)
+      ? parsed.bestRun : null,
+    lastRuns: parsed.lastRuns || {},
     bestScore: Math.max(0, Number(parsed.bestScore) || 0),
     bestTitans: Math.max(0, Math.floor(Number(parsed.bestTitans) || 0)),
     bestTier: Math.max(0, Math.min(10, Math.floor(Number(parsed.bestTier) || 0))),
@@ -312,7 +317,7 @@ export function attachBestRecordPoster(difficultyId, posterDataUrl, meta = {}) {
 
 /**
  * 根据本局结算更新对应难度的历史最高记录
- * @param {{ score: number, titanCount: number, maxTier: number, difficultyId?: string, factionId?: string, versionId?: string, durationMs?: number }} summary
+ * @param {{ runId?: string, fleetFull?: boolean, posterDataUrl?: string, score: number, titanCount: number, maxTier: number, difficultyId?: string, factionId?: string, versionId?: string, durationMs?: number }} summary
  * @param {string} [difficultyId]
  */
 export function saveRunToRecord(summary, difficultyId) {
@@ -321,20 +326,42 @@ export function saveRunToRecord(summary, difficultyId) {
   const isNewScoreRecord = summary.score > prev.bestScore && summary.score > 0
   const isNewTitanRecord = summary.titanCount > prev.bestTitans && summary.titanCount > 0
 
+  // 每个难度和版本各有一个续盘槽，不能依赖可能已被挤出最近三局的记录。
+  const versionId = getGameVersion(summary.versionId).id
+  const runId = summary.runId || ''
+  const last = prev.lastRuns[versionId]
+  const replacing = Boolean(runId && last?.runId === runId)
+  const runTime = Date.now()
+  const score = Math.round(summary.score)
+  const titanCount = Math.floor(summary.titanCount || 0)
+  const factionId = getFactionSkin(summary.factionId).id
+  const previousScore = prev.bestRun?.score ?? prev.bestScore
+  const sameRun = Boolean(runId && runId === prev.bestRun?.runId)
+  const winsTie = score > previousScore || (score === previousScore && (!prev.bestRun || sameRun))
+  const isBestRun = titanCount > prev.bestTitans || (titanCount === prev.bestTitans && winsTie)
   const next = {
     ...prev,
+    lastRuns: { ...prev.lastRuns, [versionId]: { runId, titanCount } },
+    ...(isBestRun ? {
+      bestRun: { runId, score, titanCount, maxTier: summary.maxTier },
+      bestPosterDataUrl: '',
+      bestTime: runTime,
+      bestFactionId: factionId,
+      bestVersionId: versionId,
+      bestFleetFull: Boolean(summary.fleetFull),
+    } : {}),
     bestScore: Math.max(prev.bestScore, Math.round(summary.score || 0)),
     bestTitans: Math.max(prev.bestTitans, Math.floor(summary.titanCount || 0)),
     bestTier: Math.max(prev.bestTier, Math.floor(summary.maxTier || 0)),
-    totalGames: prev.totalGames + 1,
-    totalTitans: prev.totalTitans + Math.floor(summary.titanCount || 0),
+    totalGames: prev.totalGames + (replacing ? 0 : 1),
+    totalTitans: prev.totalTitans + titanCount - (replacing ? last.titanCount : 0),
   }
 
-  const runTime = Date.now()
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(getRecordKey(modeId), JSON.stringify(next))
       const run = {
+        runId,
         time: runTime,
         difficultyId: modeId,
         factionId: getFactionSkin(summary.factionId).id,
@@ -349,7 +376,7 @@ export function saveRunToRecord(summary, difficultyId) {
             ? summary.posterDataUrl
             : '',
       }
-      const nextRuns = [run, ...loadRecentRuns().slice(0, 2)]
+      const nextRuns = [run, ...loadRecentRuns().filter(row => !runId || row.runId !== runId).slice(0, 2)]
       try {
         localStorage.setItem(RECENT_RUNS_KEY, JSON.stringify(nextRuns))
       } catch {
@@ -378,7 +405,7 @@ export function saveRunToRecord(summary, difficultyId) {
   const overallTotalPlays = allModeRecords.reduce((sum, r) => sum + r.totalGames, 0)
 
   saveGameHubSummary('titan', {
-    headline: `最高 ${overallBestTitans} 艘泰坦 · ${formatIsk(overallBestScore)}`,
+    headline: `最多 ${overallBestTitans} 艘泰坦 · 最高估值 ${formatIsk(overallBestScore)}`,
     detail: `本机已出击 ${overallTotalPlays} 局（${getDifficultyMode(modeId).name}最新记录）`,
     totalPlays: overallTotalPlays,
     bestScore: overallBestScore,
@@ -389,6 +416,7 @@ export function saveRunToRecord(summary, difficultyId) {
     prevRecord: prev,
     isNewScoreRecord,
     isNewTitanRecord,
+    isBestRun,
     runTime,
   }
 }

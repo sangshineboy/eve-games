@@ -298,3 +298,18 @@ it('未击毁的大航只响命中音，动画结束后扣血', () => {
   expect(target.plugin.hp).toBe(450)
   expect(events).toEqual(['impact'])
 })
+
+it('多选目标消失后不会误杀原位置的新舰船', () => {
+  const game = new TitanDropEngine({ versionId: '2.0' })
+  game.strikeCharges = 3
+  const ship = game.spawnShipBody(2, 110, 420)
+  aimCarrier(game, 'strike', 110, 420)
+  toggleStrikeSelection(game, ship)
+  game.shipBodies.delete(ship.id)
+  const next = game.spawnShipBody(3, 110, 420)
+  getStrikeSelection(game)
+  aimCarrier(game, 'strike', 110, 420)
+  expect(fireCarrier(game)).toBe(false)
+  expect(game.shipBodies.has(next.id)).toBe(true)
+  expect(game.strikeCharges).toBe(3)
+})

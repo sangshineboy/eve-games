@@ -151,7 +151,7 @@ const els = {
   kmScore: $('km-score'),
   kmBest: $('km-best'),
   kmNewRecord: $('km-new-record'),
-  btnShareRevive: $('btn-share-revive'),
+  btnShareRevive: /** @type {HTMLButtonElement} */ ($('btn-share-revive')),
   btnCopyShare: $('btn-copy-share'),
   kmShareFallback: $('km-share-fallback'),
   kmShareTextarea: $('km-share-textarea'),
@@ -193,7 +193,7 @@ let bestRecord = loadBestRecord(activeDifficultyId)
 let lastSummary = null
 let latestPosterDataUrl = ''
 let latestPosterFileName = ''
-let reopenRecordsAfterPoster = false
+let posterReturnButton = null
 let toastTimer = null
 let activePointerId = null
 let refreshWeaponAim = () => {}
@@ -715,7 +715,7 @@ function openKillmailModal(summary) {
   // 先确保画布绘出无红闪、无震屏偏移的清晰终局舰队布局帧，供战损海报截取
   renderer.render(engine, performance.now(), { cleanSnapshot: true })
 
-  const { record, isNewScoreRecord, isNewTitanRecord, runTime } = saveRunToRecord(
+  const { record, isNewScoreRecord, isNewTitanRecord, isBestRun, runTime } = saveRunToRecord(
     { ...summary, factionId: activeFactionId },
     activeDifficultyId
   )
@@ -733,7 +733,7 @@ function openKillmailModal(summary) {
   })
   if (archivePosterUrl) {
     attachRecentRunPoster(runTime, archivePosterUrl)
-    if (isNewScoreRecord || isNewTitanRecord || !record.bestPosterDataUrl) {
+    if (isBestRun) {
       attachBestRecordPoster(activeDifficultyId, archivePosterUrl, {
         factionId: activeFactionId,
         versionId: summary.versionId || activeVersionId,
@@ -776,7 +776,9 @@ function openKillmailModal(summary) {
     ? `${summary.titanCount} / ${TITAN_FLEET_LIMIT}（满编）`
     : `${summary.titanCount} 艘`
   els.kmScore.textContent = formatIsk(summary.score)
-  els.kmBest.textContent = `${record.bestTitans} 艘泰坦 · ${formatIsk(record.bestScore)}`
+  els.kmBest.textContent = record.bestRun
+    ? `${record.bestRun.titanCount} 艘泰坦 · ${formatIsk(record.bestRun.score)}`
+    : `最多 ${record.bestTitans} 艘 · 最高 ${formatIsk(record.bestScore)}`
   els.kmNewRecord.hidden = !(isNewScoreRecord || isNewTitanRecord)
   if (els.kmShareFallback) els.kmShareFallback.hidden = true
   if (els.btnShareRevive) {
@@ -901,7 +903,7 @@ const engine = new TitanDropEngine({
   onWeaponImpact: () => sound.playWeaponImpact(),
   onWeaponKill: () => sound.playWeaponImpact(true),
   onWeaponResolved: () => {
-    if (engine.shipBodies.size) persistCurrentRunNow()
+    if (engine.shipBodies.size || engine.reviveUsed) persistCurrentRunNow()
     else clearAutosaveState(activeDifficultyId, activeVersionId)
   },
   onLanceCharge: ({ weaponType, factionId }) => {
@@ -1062,7 +1064,7 @@ function bindCanvasPointerControls() {
         if (kind === 'single') sound.playDoomsdayCharge(0.12, 0.65)
         else sound.playDoomsdayCharge(0.5, 1.2)
         if (kind === 'bomb') scheduleAutosave(3100)
-        else if (engine.shipBodies.size) persistCurrentRunNow()
+        else if (engine.shipBodies.size || engine.reviveUsed) persistCurrentRunNow()
         else clearAutosaveState(activeDifficultyId, activeVersionId)
       } else {
         showToast(weapons[kind].hint, 1400)
@@ -1268,9 +1270,9 @@ function performGravityShake() {
 const recordsDialog = /** @type {HTMLDialogElement} */ ($('records'))
 
 function showRecords() {
-  const best = $('records-best')
+  const bestList = $('records-best')
   const recent = $('records-recent')
-  best.replaceChildren()
+  bestList.replaceChildren()
   recent.replaceChildren()
   function addRow(parent, title, details) {
     const row = document.createElement('div')
@@ -1283,9 +1285,12 @@ function showRecords() {
   }
   for (const mode of DIFFICULTY_MODES) {
     const record = loadBestRecord(mode.id)
-    const title = mode.name + ' · ' + formatIsk(record.bestScore)
+    const best = record.bestRun
+    const title = best
+      ? mode.name + ' · ' + best.titanCount + ' 艘泰坦 · ' + formatIsk(best.score)
+      : mode.name + ' · 历史统计'
     const details =
-      '单局最多 ' + record.bestTitans + ' 艘泰坦 · 最高 Lv.' + record.bestTier + ' · 共 ' + record.totalGames + ' 局'
+      '最高估值 ' + formatIsk(record.bestScore) + ' · 最多 ' + record.bestTitans + ' 艘 · Lv.' + record.bestTier + ' · 共 ' + record.totalGames + ' 局'
     if (record.totalGames > 0 || record.bestScore > 0) {
       const row = document.createElement('div')
       row.className = 'record-run-row'
@@ -1300,6 +1305,7 @@ function showRecords() {
       const posterBtn = document.createElement('button')
       posterBtn.type = 'button'
       posterBtn.className = 'record-poster-btn'
+      posterBtn.hidden = !best && !record.bestPosterDataUrl
       posterBtn.textContent = record.bestPosterDataUrl ? '🖼️ 战报截图' : '🖼️ 生成战报'
       posterBtn.addEventListener('click', () => {
         sound.playUiClick()
@@ -1307,9 +1313,9 @@ function showRecords() {
           record.bestPosterDataUrl ||
           generateKillmailPoster({
             summary: {
-              score: record.bestScore,
-              titanCount: record.bestTitans,
-              maxTier: record.bestTier,
+              score: best.score,
+              titanCount: best.titanCount,
+              maxTier: best.maxTier,
               difficultyId: mode.id,
               versionId: record.bestVersionId,
               fleetFull: record.bestFleetFull,
@@ -1324,15 +1330,16 @@ function showRecords() {
         const ext = dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'
         latestPosterDataUrl = dataUrl
         latestPosterFileName = `合成大泰坦-历史最高-${mode.shortName}.${ext}`
-        reopenRecordsAfterPoster = true
+        posterReturnButton = posterBtn
         recordsDialog.close()
         els.posterPreviewImg.src = dataUrl
         els.posterModal.hidden = false
+        els.posterModalClose.focus()
       })
       row.append(info, posterBtn)
-      best.append(row)
+      bestList.append(row)
     } else {
-      addRow(best, title, details)
+      addRow(bestList, title, details)
     }
   }
   const runs = loadRecentRuns()
@@ -1381,10 +1388,11 @@ function showRecords() {
       const prefix = run.fleetFull ? '合成大泰坦-满编泰坦舰队' : '合成大泰坦-战报'
       latestPosterDataUrl = dataUrl
       latestPosterFileName = `${prefix}-${stamp}.${ext}`
-      reopenRecordsAfterPoster = true
+      posterReturnButton = posterBtn
       recordsDialog.close()
       els.posterPreviewImg.src = dataUrl
       els.posterModal.hidden = false
+      els.posterModalClose.focus()
     })
 
     row.append(info, posterBtn)
@@ -1574,6 +1582,7 @@ function bindUiEvents() {
   let longPressTimer = null
   let longPressStartX = 0
   let longPressStartY = 0
+  let heldSkill = null
   let suppressSkillClickUntil = 0
 
   const hideSkillTooltip = () => {
@@ -1661,6 +1670,7 @@ function bindUiEvents() {
     'touchstart',
     (e) => {
       if (e.touches.length !== 1) return cancelLongPress()
+      heldSkill = null
       const touch = e.touches[0]
       const btn = findSkillButtonAt(touch.clientX, touch.clientY, e.target)
       if (!btn) return
@@ -1670,7 +1680,7 @@ function bindUiEvents() {
       const skillKey = btn.dataset.skillKey
       longPressTimer = setTimeout(() => {
         longPressTimer = null
-        suppressSkillClickUntil = performance.now() + 500
+        heldSkill = btn
         showSkillTooltip(skillKey)
       }, 420)
     },
@@ -1687,8 +1697,14 @@ function bindUiEvents() {
     },
     { passive: true }
   )
-  els.shakeBar?.addEventListener('touchend', cancelLongPress, { passive: true })
-  els.shakeBar?.addEventListener('touchcancel', cancelLongPress, { passive: true })
+  els.shakeBar?.addEventListener('touchend', (e) => {
+    cancelLongPress()
+    if (heldSkill && !e.touches.length) suppressSkillClickUntil = performance.now() + 500
+  }, { passive: true })
+  els.shakeBar?.addEventListener('touchcancel', () => {
+    heldSkill = null
+    cancelLongPress()
+  }, { passive: true })
   els.shakeBar?.addEventListener('contextmenu', (e) => {
     if (/** @type {Element} */ (e.target)?.closest?.('button[data-skill-key]')) {
       e.preventDefault()
@@ -1697,7 +1713,8 @@ function bindUiEvents() {
   els.shakeBar?.addEventListener(
     'click',
     (e) => {
-      if (performance.now() < suppressSkillClickUntil) {
+      if (heldSkill?.contains(e.target) && performance.now() < suppressSkillClickUntil) {
+        heldSkill = null
         e.preventDefault()
         e.stopImmediatePropagation()
       }
@@ -1868,7 +1885,7 @@ function bindUiEvents() {
     if (e.target === els.guideModal) els.guideModal.hidden = true
   })
 
-  // 战败结算分享链接复活（每局仅限分享复活 1 次）
+  // 复制成功即可复活，无需调起系统分享。
   els.btnShareRevive?.addEventListener('click', async () => {
     if (!lastSummary || engine.reviveUsed || engine.fleetFull) return
     sound.playUiClick()
@@ -1882,37 +1899,25 @@ function bindUiEvents() {
       shareUrl,
     })
 
-    let shared = false
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          title: '《合成大泰坦》战报挑战',
-          text: shareText,
-        })
-        shared = true
-      } catch (err) {
-        if (err && err.name === 'AbortError') {
-          showToast('已取消分享，完成分享即可激活复活', 2000)
-          return
-        }
+    const summary = lastSummary
+    const button = els.btnShareRevive
+    if (button.disabled) return
+    button.disabled = true
+    try {
+      const copied = await copyToClipboard(shareText)
+      if (summary !== lastSummary || summary.runId !== engine.runId || !engine.isGameOver) return
+      if (!copied) {
+        showToast('复制失败，请允许访问剪贴板后重试。复活机会已保留', 3200)
+        return
       }
-    }
-    if (!shared) {
-      shared = await copyToClipboard(shareText)
-      if (!shared && els.kmShareFallback && els.kmShareTextarea) {
-        els.kmShareTextarea.value = shareText
-        els.kmShareFallback.hidden = false
-        els.kmShareTextarea.focus()
-        els.kmShareTextarea.select()
-        shared = true
-      }
-    }
-
-    if (shared && engine.revive()) {
+      if (!engine.revive()) return
       sound.playTitanFanfare()
       closeAllModals()
       persistCurrentRunNow()
-      showToast('🧬 分享成功，已获得本局唯一一次复活机会！顶部拥堵舰船已清理', 3200)
+      const cleared = engine.reviveClearedCount
+      showToast('🧬 链接已复制，复活成功！' + (cleared ? '已清理顶部 ' + cleared + ' 艘常规舰船' : '获得 3.5 秒警戒豁免'), 3200)
+    } finally {
+      button.disabled = false
     }
   })
 
@@ -1962,7 +1967,7 @@ function bindUiEvents() {
     const stamp = new Date().toISOString().slice(0, 10)
     const filePrefix = lastSummary?.fleetFull ? '合成大泰坦-满编泰坦舰队' : '合成大泰坦-战损单'
     latestPosterFileName = `${filePrefix}-${stamp}.png`
-    reopenRecordsAfterPoster = false
+    posterReturnButton = null
     els.posterPreviewImg.src = latestPosterDataUrl
     els.posterModal.hidden = false
     showToast('🖼️ 战损图已生成！手机端可长按图片保存发群', 2800)
@@ -1980,9 +1985,10 @@ function bindUiEvents() {
   const closePosterModal = () => {
     sound.playUiClick()
     els.posterModal.hidden = true
-    if (reopenRecordsAfterPoster) {
-      reopenRecordsAfterPoster = false
+    if (posterReturnButton) {
       recordsDialog.showModal()
+      posterReturnButton.focus()
+      posterReturnButton = null
     }
   }
   els.posterModalClose.addEventListener('click', closePosterModal)

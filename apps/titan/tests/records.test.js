@@ -104,3 +104,32 @@ it('最近三局支持挂接并读取战报截图，配额紧张时自动清理�
     vi.unstubAllGlobals()
   }
 })
+
+it('复活更新同一局，最高估值不覆盖泰坦更多的最佳战报', () => {
+  const data = new Map()
+  vi.stubGlobal('localStorage', {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  })
+  try {
+    const save = (runId, titanCount, score, versionId = '2.0') =>
+      saveRunToRecord({ runId, titanCount, score, maxTier: 10, versionId }, 'normal')
+    save('A', 2, 200)
+    save('A', 3, 300)
+    expect(loadBestRecord('normal')).toMatchObject({ totalGames: 1, totalTitans: 3 })
+    expect(loadRecentRuns().map(r => r.score)).toEqual([300])
+    attachBestRecordPoster('normal', 'data:image/jpeg;base64,AAA')
+    expect(save('B', 2, 500).isBestRun).toBe(false)
+    expect(loadBestRecord('normal')).toMatchObject({
+      bestScore: 500, bestRun: {score: 300, titanCount: 3}, bestPosterDataUrl: 'data:image/jpeg;base64,AAA',
+    })
+    expect(save('C', 3, 400).isBestRun).toBe(true)
+    expect(loadBestRecord('normal').bestPosterDataUrl).toBe('')
+    for (const id of ['D','E','F']) save(id, 0, 100, '1.0')
+    save('C', 4, 600)
+    expect(loadBestRecord('normal')).toMatchObject({ totalGames: 6, totalTitans: 9 })
+    expect(loadRecentRuns().map(r => r.runId)).toEqual(['C','F','E'])
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

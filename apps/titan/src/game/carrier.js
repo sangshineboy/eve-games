@@ -56,7 +56,8 @@ export function aimCarrier(game, kind, x, y) {
     const prevIds = game.carrierAim?.kind === 'strike' && Array.isArray(game.carrierAim.selectedIds)
       ? game.carrierAim.selectedIds
       : []
-    game.carrierAim = { kind, x, y, selectedIds: prevIds }
+    const multi = game.carrierAim?.kind === 'strike' && game.carrierAim.multi
+    game.carrierAim = { kind, x, y, selectedIds: prevIds, multi }
     return true
   }
   if (!game.carrierCharges || game.carrierCooldown) return false
@@ -92,6 +93,7 @@ export function toggleStrikeSelection(game, body) {
     return { ok: false, reason: 'invalid', bodies: [], totalCost: 0 }
   }
   const { bodies, totalCost } = getStrikeSelection(game)
+  aim.multi = true
   const existingIdx = aim.selectedIds.indexOf(body.id)
   if (existingIdx >= 0) {
     aim.selectedIds.splice(existingIdx, 1)
@@ -134,6 +136,7 @@ export function fireCarrier(game, factionId = 'classic') {
   }
   if (aim.kind === 'strike') {
     const selection = getStrikeSelection(game)
+    if (aim.multi && !selection.bodies.length) return false
     const targetsToKill = selection.bodies.length > 0
       ? selection.bodies
       : (() => {

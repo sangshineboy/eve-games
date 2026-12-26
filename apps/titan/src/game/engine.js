@@ -150,6 +150,7 @@ export class TitanDropEngine {
     this.score = 0
     this.titanCount = 0
     this.doomsdayCount = 0
+    this.runId = globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2)
     this.dropCount = 0
     this.mergeCount = 0
     this.maxTier = diffMode.minDropTier
@@ -1710,7 +1711,7 @@ export class TitanDropEngine {
     return this.versionId === '2.0' && this.titanCount >= TITAN_FLEET_LIMIT
   }
 
-  /** 战败后通过分享链接触发本局唯一一次复活（清理顶部拥堵常规船并给予 3.5s 警报豁免） */
+  /** 战败后通过复制挑战链接触发本局唯一一次复活（清理顶部拥堵常规船、旗舰按吨位沉底重排、其余常规船虫洞重置，并给予 3.5s 警报豁免） */
   revive() {
     if (!this.isGameOver || this.fleetFull || this.reviveUsed) return false
     this.reviveUsed = true
@@ -1721,7 +1722,10 @@ export class TitanDropEngine {
     this.breachingBodyIds.clear()
     this.cooldownRemainingMs = 0
     this.shakeGraceMs = Math.max(this.shakeGraceMs, 3500)
+    this._lastMotionAtMs = this.elapsedMs
 
+    const W = GAME_CONFIG.WORLD_WIDTH
+    const H = GAME_CONFIG.WORLD_HEIGHT
     const clearLineY = GAME_CONFIG.DANGER_LINE_Y + 115
     let clearedCount = 0
     for (const body of [...this.shipBodies.values()]) {
@@ -1736,11 +1740,164 @@ export class TitanDropEngine {
       }
     }
 
+    // 1. 旗舰（Lv.8～10）按吨位从大到小（泰坦 → 大航 → 小旗舰）从容器底部向上紧凑落位
+    const capitals = []
+    const subcaps = []
+    /** @type {Array<{ x: number, y: number, r: number }>} */
+    const occupied = []
+
+    for (const body of this.shipBodies.values()) {
+      const tier = body.plugin.shipTier || 0
+      const r = body.circleRadius || getShipConfig(tier).radius
+      if (tier >= CAPITAL_MIN_TIER) {
+        capitals.push(body)
+      } else if (body.isStatic) {
+        occupied.push({ x: body.position.x, y: body.position.y, r })
+      } else {
+        subcaps.push(body)
+      }
+    }
+
+    capitals.sort((a, b) => {
+      const tierDiff = (b.plugin.shipTier || 0) - (a.plugin.shipTier || 0)
+      if (tierDiff !== 0) return tierDiff
+      return a.position.x - b.position.x
+    })
+
+    for (const cap of capitals) {
+      const tier = cap.plugin.shipTier || CAPITAL_MIN_TIER
+      const r = cap.circleRadius || getShipConfig(tier).radius
+      const minX = r + 6
+      const maxX = Math.max(minX, W - r - 6)
+      const bottomY = H - r - 4
+      const topLimitY = Math.min(bottomY, GAME_CONFIG.DANGER_LINE_Y + r + 12)
+      const origX = cap.position.x
+
+      let bestX = Math.max(minX, Math.min(maxX, origX))
+      let bestY = bottomY
+      let foundClear = false
+      let bestFallbackScore = -Infinity
+
+      for (let cy = bottomY; cy >= topLimitY; cy -= 14) {
+        let rowBestX = null
+        let rowBestDist = Infinity
+        for (let cx = minX; cx <= maxX; cx += 14) {
+          let minClear = Infinity
+          for (const occ of occupied) {
+            const d = Math.hypot(cx - occ.x, cy - occ.y) - (r + occ.r + 2)
+            if (d < minClear) minClear = d
+          }
+          if (minClear >= 0) {
+            const distOrig = Math.abs(cx - origX)
+            if (distOrig < rowBestDist) {
+              rowBestDist = distOrig
+              rowBestX = cx
+            }
+          } else {
+            const fallbackScore = cy * 2 + minClear * 6
+            if (fallbackScore > bestFallbackScore) {
+              bestFallbackScore = fallbackScore
+              bestX = cx
+              bestY = cy
+            }
+          }
+        }
+        if (rowBestX !== null) {
+          bestX = rowBestX
+          bestY = cy
+          foundClear = true
+          break
+        }
+      }
+
+      if (!foundClear) {
+        bestX = Math.max(minX, Math.min(maxX, bestX))
+        bestY = Math.max(topLimitY, Math.min(bottomY, bestY))
+      }
+
+      occupied.push({ x: bestX, y: bestY, r })
+      if (!cap.isStatic) {
+        settleSpin(cap, false)
+        Body.setPosition(cap, { x: bestX, y: bestY })
+        Body.setVelocity(cap, { x: 0, y: 0 })
+        Body.setAngularVelocity(cap, 0)
+      }
+      this.shockwaves.push({
+        x: bestX,
+        y: bestY,
+        radius: r * 0.65,
+        maxRadius: r * 1.6,
+        color: '#facc15',
+        lineWidth: 3,
+        life: 0,
+        maxLife: 540,
+      })
+    }
+
+    // 2. 其余常规舰船（Lv.0～7）使用引力传输力场振荡器虫洞逻辑重置到旗舰上方空位
+    for (const body of subcaps) {
+      const tier = body.plugin.shipTier || 0
+      const r = body.circleRadius || getShipConfig(tier).radius
+      const oldX = body.position.x
+      const oldY = body.position.y
+
+      const minX = r + 14
+      const maxX = Math.max(minX + 1, W - r - 14)
+      const minY = Math.min(H - r - 24, GAME_CONFIG.DANGER_LINE_Y + r + 26)
+      const maxY = Math.max(minY + 1, H - r - 18)
+
+      let bestX = oldX
+      let bestY = oldY
+      let bestScore = -Infinity
+
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const cx = minX + this.rng() * (maxX - minX)
+        const cy = minY + this.rng() * (maxY - minY)
+        let minClearance = Infinity
+        for (const occ of occupied) {
+          const d = Math.hypot(cx - occ.x, cy - occ.y) - (r + occ.r + 3)
+          if (d < minClearance) minClearance = d
+        }
+        const travelDist = Math.hypot(cx - oldX, cy - oldY)
+        const score = (minClearance >= 0 ? 1000 : minClearance * 4) + Math.min(240, travelDist)
+        if (score > bestScore) {
+          bestScore = score
+          bestX = cx
+          bestY = cy
+        }
+        if (minClearance >= 4 && travelDist >= 70) break
+      }
+
+      occupied.push({ x: bestX, y: bestY, r })
+      settleSpin(body, false)
+      Body.setPosition(body, { x: bestX, y: bestY })
+
+      const sizeFactor = Math.max(0.7, 1.12 - tier * 0.05)
+      const centerPullX = ((W / 2 - bestX) / (W / 2)) * 3.6
+      const vx = (this.rng() - 0.5) * 10 * sizeFactor + centerPullX
+      const vy = -(2.8 + this.rng() * 4.2) * sizeFactor
+      Body.setVelocity(body, {
+        x: Math.max(-10, Math.min(10, vx)),
+        y: Math.max(-9, Math.min(-1.5, vy)),
+      })
+      Body.setAngularVelocity(body, (this.rng() - 0.5) * 0.35)
+
+      this.wormholeBeams.push({
+        x1: oldX,
+        y1: oldY,
+        x2: bestX,
+        y2: bestY,
+        color: '#38bdf8',
+        life: 0,
+        maxLife: 540,
+      })
+    }
+
     this.flashColor = '#34d399'
     this.flashAlpha = 0.65
     this.shakeIntensity = 8
     this.shockwaves.push({
-      x: GAME_CONFIG.WORLD_WIDTH / 2,
+      x: W / 2,
       y: GAME_CONFIG.DANGER_LINE_Y + 24,
       radius: 20,
       maxRadius: 340,
@@ -1749,10 +1906,13 @@ export class TitanDropEngine {
       life: 0,
       maxLife: 680,
     })
+    this.reviveClearedCount = clearedCount
     this.bannerText =
-      clearedCount > 0
-        ? `克隆体复苏！已清理顶部 ${clearedCount} 艘舰船（仅限 1 次）`
-        : '克隆体复苏！3.5 秒警戒豁免已激活（仅限 1 次）'
+      capitals.length > 0
+        ? '克隆体复苏！旗舰沉底重排 · 常规船虫洞重置'
+        : clearedCount > 0
+          ? `克隆体复苏！已清理顶部 ${clearedCount} 艘舰船（仅限 1 次）`
+          : '克隆体复苏！3.5 秒警戒豁免已激活（仅限 1 次）'
     this.bannerMaxMs = this.bannerLifeMs = 2400
 
     this._evaluateDangerAndTiDi(0)
@@ -1931,6 +2091,7 @@ export class TitanDropEngine {
       fleetFull: this.fleetFull,
       reviveUsed: this.reviveUsed,
       maxShipName: highestShip.name,
+      runId: this.runId,
       dropCount: this.dropCount,
       mergeCount: this.mergeCount,
       durationMs: Math.round(this.elapsedMs),
@@ -1942,7 +2103,7 @@ export class TitanDropEngine {
    * 若尚未投放任何舰船、场上无船或已结束，则返回 null。
    */
   exportSaveState() {
-    if (this.isGameOver || this.dropCount <= 0 || this.shipBodies.size === 0) {
+    if (this.isGameOver || this.dropCount <= 0 || (!this.reviveUsed && this.shipBodies.size === 0)) {
       return null
     }
     const round2 = (n) => Math.round(n * 100) / 100
@@ -1964,6 +2125,8 @@ export class TitanDropEngine {
     }
     return {
       version: 1,
+      runId: this.runId,
+      shakeGraceMs: this.shakeGraceMs,
       versionId: this.versionId,
       difficultyId: this.difficultyId,
       score: Math.round(this.score),
@@ -2000,7 +2163,7 @@ export class TitanDropEngine {
    */
   importSaveState(state) {
     if (!state || typeof state !== 'object' || state.version !== 1) return false
-    if (!Array.isArray(state.ships) || state.ships.length === 0 || state.ships.length > 90) {
+    if (!Array.isArray(state.ships) || (!state.reviveUsed && state.ships.length === 0) || state.ships.length > 90) {
       return false
     }
 
@@ -2035,6 +2198,10 @@ export class TitanDropEngine {
     // 先重置物理世界到对应难度与版本
     const verId = getGameVersion(state.versionId || this.versionId).id
     this.reset(diffMode.id, verId)
+    if (typeof state.runId === 'string' && state.runId.length > 0 && state.runId.length <= 80) {
+      this.runId = state.runId
+    }
+    this.shakeGraceMs = Math.max(0, Math.min(3500, Number(state.shakeGraceMs) || 0))
 
     this.score = Math.max(0, Math.round(Number(state.score) || 0))
     this.titanCount = Math.max(0, Math.floor(Number(state.titanCount) || 0))
