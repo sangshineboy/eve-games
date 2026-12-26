@@ -1,3 +1,5 @@
+import { drawBlackHole, vortexPose } from './black-hole.js'
+import { drawSingleDoomsday } from './single-doomsday.js'
 import { drawCarrier } from './carrier-renderer.js'
 /**
  * 《合成大泰坦》HTML5 Canvas 深空科幻渲染器
@@ -126,6 +128,7 @@ export class GameRenderer {
     if (engine.activeLance) {
       this._drawActiveLance(ctx, engine, nowMs)
     }
+    drawSingleDoomsday(ctx, engine, getActiveFactionId(), nowMs)
     this._drawEffects(ctx, W, H, engine)
     drawCarrier(ctx, engine, nowMs)
 
@@ -373,10 +376,26 @@ export class GameRenderer {
     const titanPulse = 0.5 + 0.5 * Math.sin(nowMs * 0.006)
 
     const factionId = getActiveFactionId()
+    const hole = engine.blackHole
+    if (hole && hole.life < hole.maxLife * 0.52) {
+      for (const ship of hole.arrivals) {
+        const pose = vortexPose(hole, ship.position, ship.angle, ship.id, true)
+        if (!pose.scale) continue
+        const { canvas, logicalSize } = getCachedShipSprite(ship.tier, this.dpr, factionId)
+        ctx.save()
+        ctx.translate(pose.x, pose.y)
+        ctx.rotate(pose.angle)
+        const size = logicalSize * pose.scale
+        ctx.drawImage(canvas, -size/2, -size/2, size, size)
+        ctx.restore()
+      }
+    }
     for (const body of engine.shipBodies.values()) {
       const tier = body.plugin.shipTier
       const ship = getFactionShipConfig(tier, factionId)
-      const { x, y } = body.position
+      const pose = hole && !hole.newDrops.has(body.id) && vortexPose(hole, body.position, body.angle, body.id, false)
+      if (pose && !pose.scale) continue
+      const { x, y } = pose || body.position
       const { canvas: sprite, logicalSize } = getCachedShipSprite(tier, this.dpr, factionId)
 
       // 合成弹入弹性动画（180ms）
@@ -389,6 +408,7 @@ export class GameRenderer {
 
       ctx.save()
       ctx.translate(x, y)
+      if (pose) ctx.scale(pose.scale, pose.scale)
 
       // 泰坦专属动态圣辉外环
       if (tier === TITAN_TIER) {
@@ -417,7 +437,7 @@ export class GameRenderer {
       // 绘制旋转的护盾+飞船高清精灵
       ctx.save()
       ctx.scale(popScale, popScale)
-      ctx.rotate(body.angle)
+      ctx.rotate(pose?.angle ?? body.angle)
       ctx.drawImage(sprite, -logicalSize / 2, -logicalSize / 2, logicalSize, logicalSize)
       ctx.restore()
 
@@ -1066,7 +1086,7 @@ export class GameRenderer {
 
   _drawEffects(ctx, W, H, engine) {
     // 0. 末日武器虫洞传输轨迹（起止虫洞连线与出入口光点）
-    if (engine.wormholeBeams && engine.wormholeBeams.length > 0) {
+    if (!engine.blackHole && engine.wormholeBeams && engine.wormholeBeams.length > 0) {
       for (const b of engine.wormholeBeams) {
         const alpha = Math.max(0, 1 - b.life / b.maxLife)
         ctx.save()
@@ -1108,6 +1128,8 @@ export class GameRenderer {
       ctx.stroke()
       ctx.restore()
     }
+
+    drawBlackHole(ctx, engine.blackHole)
 
     // 2. 粒子与泰坦金色烟花
     for (const p of engine.particles) {

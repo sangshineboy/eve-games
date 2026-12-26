@@ -642,7 +642,7 @@ body {
   text-align: center;
 }
 
-/* 底部超级武器操作区（双行布局：第 1 行引力传输力场振荡器，第 2 行泰坦三大主动末日武器） */
+/* 底部超级武器操作区（双行布局：第 1 行引力传输力场振荡器，第 2 行泰坦四种主动末日武器） */
 .shake-bar {
   width: 100%;
   max-width: 446px;
@@ -715,7 +715,8 @@ body {
   transform: scale(0.96);
 }
 
-.shake-btn:disabled {
+.shake-btn:disabled,
+#carrier-panel .lance-btn:disabled {
   opacity: 0.52;
   cursor: not-allowed;
   border-color: rgba(148, 163, 184, 0.35);
@@ -1111,6 +1112,18 @@ body {
     0 0 38px rgba(250, 204, 21, 0.24);
 }
 
+.modal-card--km.is-fleet-full {
+  border-color: rgba(253, 224, 71, 0.92);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.8),
+    0 0 48px rgba(250, 204, 21, 0.36);
+}
+
+.modal-card--km.is-fleet-full .km-header {
+  background: linear-gradient(135deg, rgba(202, 138, 4, 0.46), rgba(15, 23, 42, 0.9));
+  border-color: rgba(253, 224, 71, 0.78);
+}
+
 .modal-head {
   display: flex;
   align-items: flex-start;
@@ -1144,6 +1157,7 @@ body {
 
 /* Killmail 战损单专属样式 */
 .km-header {
+  position: relative;
   padding: 12px;
   border-radius: 12px;
   background: linear-gradient(135deg, rgba(153, 27, 27, 0.36), rgba(15, 23, 42, 0.86));
@@ -1155,7 +1169,17 @@ body {
   border-color: rgba(250, 204, 21, 0.58);
 }
 
+#km-modal-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+}
+
 .km-header__top {
+  padding-right: 40px;
+  min-height: 32px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1165,6 +1189,7 @@ body {
 
 .km-header__meta {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -1250,8 +1275,8 @@ body {
 }
 
 .km-ship-img {
-  width: 68px;
-  height: 68px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
@@ -1801,6 +1826,7 @@ body {
   position: fixed;
   left: 50%;
   bottom: max(22px, env(safe-area-inset-bottom, 16px));
+  width: max-content;
   transform: translateX(-50%);
   z-index: 60;
   max-width: calc(100vw - 28px);
@@ -2276,7 +2302,8 @@ html[data-theme='light'] .shake-btn {
   box-shadow: 0 4px 12px rgba(16, 185, 129, 0.16);
 }
 
-html[data-theme='light'] .shake-btn:disabled {
+html[data-theme='light'] .shake-btn:disabled,
+html[data-theme='light'] #carrier-panel .lance-btn:disabled {
   background: #e2e8f0;
   border-color: rgba(100, 116, 139, 0.32);
   color: #64748b;
@@ -2384,31 +2411,10 @@ html[data-theme='light'] .version-switch-btn:disabled {
 }
 
 
-#carrier-panel {
-  width: 100%;
-  color: #9cd9fa;
-  font-size: 12px;
-  text-align: center;
+#carrier-panel .lance-btn {
+  --lance-primary: var(--weapon, #ffcf58);
+  --lance-outer: #cb7618;
 }
-.carrier-controls {
-  display: grid;
-  grid-template-columns: repeat(3,minmax(0,1fr));
-  gap: 5px;
-  margin-top: 4px;
-}
-.carrier-controls button {
-  color: var(--weapon);
-  background: #101c2b;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  cursor: pointer;
-  min-height: 34px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-}
-.carrier-controls button:disabled { opacity: .62; cursor: default; }
-.carrier-controls button[aria-pressed="true"] { background: var(--weapon); color: #091323; }
 .carrier-busy .weapon-row { pointer-events: none; opacity: .45; }
 
 .stat-card--isk { cursor: pointer; text-align: left; font-family: inherit; }
@@ -2424,17 +2430,21 @@ html[data-theme='light'] .version-switch-btn:disabled {
   text-underline-offset: 2px;
 }
 .faction-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.faction-emblem {
+  display: grid;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.faction-emblem > * { grid-area: 1 / 1; width: 100%; height: 100%; }
+.faction-emblem img { visibility: hidden; object-fit: contain; }
+.faction-emblem img.loaded { visibility: visible; }
+.faction-emblem:has(img.loaded) svg { visibility: hidden; }
 .faction-pill svg {
-  width: 15px; height: 15px; flex: none;
   stroke: var(--pill-accent); fill: none; stroke-width: 1.8;
   stroke-linejoin: round; stroke-linecap: round;
 }
 .faction-pill.is-active svg { stroke: currentColor; }
-#carrier-panel:not([hidden]) {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-}
-#carrier-panel .carrier-controls { display: block; margin: 0; flex: none; }
-.carrier-controls button { padding: 0 15px; }
 #records {
   box-sizing: border-box;
   width: min(420px, 94vw);
@@ -2465,7 +2475,84 @@ html[data-theme='light'] .version-switch-btn:disabled {
 #records span { font-size: 12px; opacity: .78; }
 @media (max-width: 600px) {
   .seg-pills--faction .faction-pill { gap: 2px; padding-inline: 2px; }
-  .faction-pill svg { width: 11px; height: 11px; }
-  #carrier-status { font-size: 11px; }
-  .carrier-controls button { padding: 0 8px; }
+  .faction-emblem { width: clamp(11px, calc(10vw - 22px), 17px); height: auto; aspect-ratio: 1; }
 }
+
+#carrier-panel:not([hidden]) {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#carrier-panel .lance-btn[hidden] { display: none; }
+#carrier-panel [data-carrier="strike"] { --lance-outer: #0891b2; }
+
+#btn-single { --lance-primary: #ff819e; --lance-outer: #be185d; }
+.single-aim #shake-row-titan > :not(#btn-single) { display: none; }
+.single-aim #shake-row-gtfo { opacity: .45; }
+#shake-bar:not([hidden]):not(.weapon-aim) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  container-type: inline-size;
+}
+#shake-bar:not(.weapon-aim) > :is(#carrier-panel, .weapon-row):not([hidden]) { display: contents; }
+#shake-bar button[data-label]:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: 68px;
+  padding: 3px 0;
+  gap: 2px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 15px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+#shake-bar button[data-label] > span[id] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#shake-bar button[data-label] > span[aria-hidden] { order: -1; }
+#shake-bar button[data-label]::before { content: attr(data-label); }
+#shake-bar button[data-label]::after {
+  content: attr(data-state);
+  font-size: 10px;
+  line-height: 12px;
+}
+#shake-bar button[data-label]:disabled { filter: grayscale(1); opacity: .8; }
+@container (max-width: 395px) {
+  #shake-bar button[data-label]::before { content: attr(data-short); }
+}
+#shake-row-titan > button[hidden] { display: none; }
+
+#shake-bar.weapon-aim > :not(#weapon-confirm) { display: none; }
+#weapon-confirm:not([hidden]) {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-main);
+}
+#weapon-confirm button {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 12px;
+  border: 1px solid #8496ac;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+#weapon-confirm #confirm-fire { background: #fbbf24; color: #171306; border-color: #fbbf24; }
+#weapon-confirm #confirm-fire:disabled { cursor: not-allowed; filter: grayscale(1); opacity: .55; }

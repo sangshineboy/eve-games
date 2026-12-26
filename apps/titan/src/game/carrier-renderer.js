@@ -1,4 +1,4 @@
-import { weapons, targets, impactPoint, impactTime } from './carrier.js'
+import { singleDamage, strikeTarget, weapons, targets, impactPoint, impactTime } from './carrier.js'
 
 const tau = 2*Math.PI
 function ring(ctx,p,r,fill=false) {
@@ -81,6 +81,36 @@ function raid(ctx,a) {
 export function drawCarrier(ctx,game,now) {
   const a=game.carrierAim || game.carrierAction
   if(!a) return
+  if (a.kind === 'strike' || a.kind === 'single') {
+    const target = strikeTarget(game,a)
+    const center = target?.position ?? a
+    const r = target ? target.circleRadius + 4 : 12
+    ctx.save()
+    ctx.lineWidth = 2
+    ctx.strokeStyle = target ? '#67e8f9' : '#ff9386'
+    ctx.fillStyle = '#22d3ee33'
+    ring(ctx,center,r,Boolean(target))
+    if (target && a.kind === 'single') {
+      const hits = Math.ceil(target.plugin.hp / singleDamage(target))
+      ctx.fillStyle = '#140c1bee'
+      ctx.fillRect(center.x-34,center.y-12,68,24)
+      ctx.fillStyle = '#ffe5ec'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 14px sans-serif'
+      ctx.fillText('还需 ' + hits + ' 发',center.x,center.y)
+    }
+    ctx.translate(center.x,center.y)
+    for (let i=0; i<4; i++) {
+      ctx.rotate(Math.PI/2)
+      ctx.beginPath()
+      ctx.moveTo(r-7,0)
+      ctx.lineTo(r+6,0)
+      ctx.stroke()
+    }
+    ctx.restore()
+    return
+  }
   const {color,radius}=weapons[a.kind]
   ctx.save()
   ctx.strokeStyle=color

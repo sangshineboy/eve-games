@@ -1,3 +1,4 @@
+import { vortexPose } from '../src/game/black-hole.js'
 import { describe, expect, it, vi } from 'vitest'
 import {
   DIFFICULTY_MODES,
@@ -238,8 +239,12 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine.lanceCharges).toBe(0)
     expect(engine.activeLance?.phase).toBe('charging')
 
-    // 推进 700ms 跨过 620ms 充能期，触发长枪齐射气化弹道内 2 艘船
+    // 推进 700ms 跨过 620ms 充能期，光束命中后保留目标至动画结束
     for (let i = 0; i < 20; i++) engine.step(35)
+    expect(onLanceFire).not.toHaveBeenCalled()
+    expect(engine.shipBodies.has(inBeam1.id)).toBe(true)
+    expect(engine.shipBodies.has(inBeam2.id)).toBe(true)
+    for (let i = 0; i < 40; i++) engine.step(35)
     expect(onLanceFire).toHaveBeenCalledTimes(1)
     expect(onLanceFire.mock.calls[0][0].hitCount).toBe(2)
     expect(engine.score).toBe(scoreBefore + SHIPS[3].score + SHIPS[5].score)
@@ -267,6 +272,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
 
     expect(engine.fireLance('amarr', -Math.PI / 2)).toBe(true)
     for (let i = 0; i < 20; i++) engine.step(35)
+    expect(engine.shipBodies.has(subForLance.id)).toBe(true)
+    for (let i = 0; i < 40; i++) engine.step(35)
     // 小船被长枪 300 伤害直接秒杀；旗舰只掉 150 血存活（剩余 450 HP）
     expect(engine.shipBodies.has(subForLance.id)).toBe(false)
     expect(engine.shipBodies.has(capForLance.id)).toBe(true)
@@ -284,6 +291,8 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
 
     expect(engine.fireBoson('amarr', -Math.PI / 2)).toBe(true)
     for (let i = 0; i < 20; i++) engine.step(35)
+    expect(engine.shipBodies.has(superForBoson.id)).toBe(true)
+    for (let i = 0; i < 45; i++) engine.step(35)
     // 玻色 1000 伤害直接秒杀满血大航（900 HP）与残血小旗舰（450 HP）；小船仅扣 35 血存活（剩余 45 HP）
     expect(engine.shipBodies.has(superForBoson.id)).toBe(false)
     expect(engine.shipBodies.has(capForLance.id)).toBe(false)
@@ -313,9 +322,11 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     engine.lanceCharges = 1
     expect(engine.fireReaper('gallente', -Math.PI / 2)).toBe(true)
 
-    // 推进 550ms 刚进入横扫前期，光束先扫到左侧护卫舰，尚未扫到右侧穿梭机
+    // 推进 700ms 刚进入横扫前期，光束先扫到左侧护卫舰，尚未扫到右侧穿梭机
     for (let i = 0; i < 20; i++) engine.step(35) // 700ms (520ms 充能 + 180ms 横扫)
-    expect(engine.shipBodies.has(leftFrig.id)).toBe(false)
+    expect(engine.activeLance.hitBodyIds.has(leftFrig.id)).toBe(true)
+    expect(engine.activeLance.hitBodyIds.has(rightShuttle.id)).toBe(false)
+    expect(engine.shipBodies.has(leftFrig.id)).toBe(true)
     expect(engine.shipBodies.has(rightShuttle.id)).toBe(true)
 
     // 继续推进至整轮横扫与消散完成
@@ -323,6 +334,7 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(engine.activeLance).toBeNull()
 
     // 扇区内所有 Lv.1~Lv.4 小船被秒杀；驱逐舰（100 HP）剩 10 HP；小旗舰（600 HP）剩 510 HP；扇区外无伤
+    expect(engine.shipBodies.has(leftFrig.id)).toBe(false)
     expect(engine.shipBodies.has(rightShuttle.id)).toBe(false)
     expect(engine.shipBodies.has(midDest.id)).toBe(true)
     expect(midDest.plugin.hp).toBe(SHIPS[4].maxHp - GAME_CONFIG.REAPER_DAMAGE)
@@ -334,7 +346,7 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
 
   it('版本注册表与 v1.0 初代怀旧版模式：关闭主动末日与引力振荡，结算摘要携带版本号', () => {
     expect(CURRENT_VERSION_ID).toBe('2.1')
-    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.1', '2.0', '1.0'])
+    expect(GAME_VERSIONS.map((v) => v.id)).toEqual(['2.1', '1.0'])
     expect(getGameVersion('1.0').isLegacy).toBe(true)
 
     const v1Engine = new TitanDropEngine({
@@ -532,6 +544,7 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     expect(normalEngine.shakeCharges).toBe(3)
     normalEngine.dropCurrentShip(200)
     expect(normalEngine.triggerShake()).toBe(true)
+    expect(normalEngine.blackHole).toMatchObject({ x: GAME_CONFIG.WORLD_WIDTH / 2, y: GAME_CONFIG.WORLD_HEIGHT / 2 })
     expect(normalEngine.shakeCharges).toBe(2)
     expect(normalEngine.shakeCooldownMs).toBe(18000)
 
@@ -555,6 +568,7 @@ describe('Matter.js 物理引擎核心玩法、警报与 TiDi 彩蛋', () => {
     const capOnly = easyEngine.spawnShipBody(8, 120, 520, { isFromMerge: true })
     expect(easyEngine.triggerShake()).toBe(false)
     expect(easyEngine.shakeCooldownMs).toBe(0)
+    expect(easyEngine.blackHole).toBeNull()
     const capBeforeX = capOnly.position.x
     const capBeforeY = capOnly.position.y
 
@@ -836,6 +850,8 @@ describe('SoundEngine v2 程序化音效管线', () => {
     // 泰坦合成 & 双泰坦末日武器充能/齐射均正常编排双涡轮充能与等离子噪声
     const oscBeforeDoomsday = created.oscillators.length
     sound.playTitanFanfare()
+    sound.playWeaponImpact()
+    sound.playWeaponImpact(true)
     sound.playDoomsdayExplosion()
     sound.playGravityShake()
     sound.playGameOver()
@@ -937,4 +953,111 @@ describe('关注 B 站作者手机端直唤 App 与网页回退', () => {
       vi.useRealTimers()
     }
   })
+})
+
+it('振荡器黑洞跟随最新泰坦，3.3 秒后消散', () => {
+  const game = new TitanDropEngine()
+  game.spawnShipBody(10,100,510)
+  const latest = game.spawnShipBody(10,310,260)
+  game.spawnShipBody(3,100,200)
+  expect(game.triggerShake()).toBe(true)
+  expect(game.blackHole).toMatchObject({originId:latest.id,x:310,y:260})
+  expect(game.shockwaves.at(-1)).toMatchObject({x:310,y:260})
+  for (let i=0;i<10;i++) game.step(30)
+  expect(game.blackHole).toMatchObject(latest.position)
+  for (let i=0;i<45;i++) game.step(30)
+  expect(game.blackHole.life).toBe(1650)
+  for (let i=0;i<54;i++) game.step(30)
+  expect(game.blackHole.life).toBe(3270)
+  game.step(30)
+  expect(game.blackHole).toBeNull()
+})
+
+it('吸入前保留原始位置，收束后落到重排位置，期间新投放的船独立显示', () => {
+  const game = new TitanDropEngine()
+  const ship = game.spawnShipBody(4, 65, 492)
+  expect(game.triggerShake()).toBe(true)
+  const hole = game.blackHole
+  const [start] = hole.arrivals
+  expect(start.position).toEqual({x:65,y:492})
+  expect(vortexPose(hole,start.position,0,ship.id,true)).toMatchObject({x:65,y:492,scale:1})
+  const mid = { ...hole, life:1650 }
+  expect(vortexPose(mid,start.position,0,ship.id,true)).toMatchObject({x:210,y:310,scale:0})
+  expect(vortexPose(mid,ship.position,0,ship.id,false).scale).toBe(0)
+  expect(vortexPose({...hole,life:3300},ship.position,0,ship.id,false)).toMatchObject({...ship.position,scale:1})
+  expect(hole.newDrops.has(game.dropCurrentShip(100).id)).toBe(true)
+})
+
+it('静置的相邻舰船停转，重新投放和振荡器可恢复旋转', () => {
+  const game = new TitanDropEngine({ rng: () => 0.7 })
+  const ships = [0, 1, 2, 3].map((tier, i) =>
+    game.spawnShipBody(tier, 210, 590 - i * 55, {isFromMerge:true}))
+  const advance = frames => {
+    for (let i = 0; i < frames; i++) game.step(1000 / 60)
+  }
+  advance(600)
+  const angles = ships.map(b => b.angle)
+  advance(300)
+  for (const [i, body] of ships.entries()) {
+    expect(body.angle).toBeCloseTo(angles[i], 5)
+    expect(body.angularVelocity).toBe(0)
+    expect(body.isStatic).toBe(false)
+  }
+  const dropped = game.dropCurrentShip(350)
+  advance(2)
+  expect(dropped.angularVelocity).not.toBe(0)
+  expect(ships.every(b => Number.isFinite(b.inertia))).toBe(true)
+  advance(400)
+  expect(game.triggerShake()).toBe(true)
+  expect(ships.every(b => Number.isFinite(b.inertia) && b.angularVelocity !== 0)).toBe(true)
+})
+
+it('v2.1 同帧多组合成到第 255 艘时只结算一次', () => {
+  const onGameOver = vi.fn()
+  const engine = new TitanDropEngine({ versionId: '2.1', onGameOver })
+  engine.titanCount = 253
+  const pair = () => [100, 260].map(x => engine.spawnShipBody(9, x, 500))
+  engine._pendingMergePairs = [pair()]
+  engine._processPendingMerges()
+  expect(engine.isGameOver).toBe(false)
+  engine._pendingMergePairs = [pair(), pair()]
+  engine._processPendingMerges()
+  engine.step(50)
+  expect(engine.isGameOver).toBe(true)
+  expect(engine.titanCount).toBe(255)
+  expect(engine.bannerText).toContain('255')
+  expect(onGameOver).toHaveBeenCalledTimes(1)
+  expect(onGameOver).toHaveBeenCalledWith(expect.objectContaining({ fleetFull: true, titanCount: 255 }))
+})
+
+it('255 艘满编泰坦舰队存档恢复与 QQ 群满编分享/挑战文案生效，v1.0 怀旧版不设上限', () => {
+  const onGameOver = vi.fn()
+  const v21 = new TitanDropEngine({ versionId: '2.1', onGameOver })
+  v21.dropCurrentShip(200)
+  const saved = v21.exportSaveState()
+  saved.titanCount = 260
+
+  const restored = new TitanDropEngine({ versionId: '2.1', onGameOver })
+  expect(restored.importSaveState(saved)).toBe(true)
+  expect(restored.titanCount).toBe(255)
+  expect(restored.fleetFull).toBe(true)
+  expect(restored.isGameOver).toBe(true)
+  expect(onGameOver).toHaveBeenCalledWith(expect.objectContaining({ fleetFull: true, titanCount: 255 }))
+
+  const legacy = new TitanDropEngine({ versionId: '1.0' })
+  legacy.titanCount = 255
+  expect(legacy.fleetFull).toBe(false)
+
+  const shareText = buildShareText({
+    titanCount: 255,
+    score: 30_600_000_000_000,
+    maxTier: 10,
+    fleetFull: true,
+    shareUrl: 'https://games.xn--eve-0i3e503eduh.top/titan/?c=test',
+  })
+  expect(shareText).toContain('255 艘满编泰坦舰队')
+  expect(shareText).toContain('【满编泰坦舰队】')
+
+  const banner = buildChallengeBannerText({ t: 255, s: 30_600_000_000_000, m: 10, d: 'normal' })
+  expect(banner).toContain('255 艘满编泰坦舰队')
 })

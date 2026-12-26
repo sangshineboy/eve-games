@@ -1,4 +1,4 @@
-import { aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
+import { strikeTarget, aimCarrier, fireCarrier, carrierOrigin, weapons } from './game/carrier.js'
 /**
  * 《合成大泰坦》（eve-titan-drop）主应用入口
  *
@@ -23,6 +23,7 @@ import {
   FACTION_SKINS,
   GAME_CONFIG,
   SHIPS,
+  TITAN_FLEET_LIMIT,
   getDifficultyMode,
   getFactionLanceConfig,
   getFactionReaperConfig,
@@ -37,6 +38,7 @@ import {
   getActiveFactionId,
   preloadFactionShipImages,
   renderShipIconDataUrl,
+  getSettlementShipImage,
   setActiveFactionId,
 } from './game/shipSprites.js'
 import { formatEveTimestamp, formatIsk } from './utils/format.js'
@@ -132,7 +134,7 @@ const els = {
   kmHeadline: $('km-headline'),
   kmLocation: $('km-location'),
   kmChallengeWin: $('km-challenge-win'),
-  kmShipImg: $('km-ship-img'),
+  kmShipImg: /** @type {HTMLImageElement} */ ($('km-ship-img')),
   kmMaxShip: $('km-max-ship'),
   kmShipFlavor: $('km-ship-flavor'),
   kmTitans: $('km-titans'),
@@ -172,11 +174,13 @@ let activeFactionId = setActiveFactionId(loadFactionPreference())
 let activeDifficultyId = loadDifficultyPreference()
 let activeVersionId = loadVersionPreference()
 let incomingChallenge = decodeChallenge(window.location.search)
+let carrierKey = ''
 let bestRecord = loadBestRecord(activeDifficultyId)
 let lastSummary = null
 let latestPosterDataUrl = ''
 let toastTimer = null
 let activePointerId = null
+let refreshWeaponAim = () => {}
 let assetRefreshRaf = 0
 let autosaveTimer = null
 let currentRunReported = false
@@ -265,7 +269,7 @@ function renderVersionModal() {
   }).join('')
 }
 
-/** 切换游戏版本（支持 v2.0 末日军械版 ⇄ v1.0 怀旧版无缝切换与独立存档恢复） */
+/** 切换游戏版本（支持 v2.1 超级航母武器版 ⇄ v1.0 怀旧版无缝切换与独立存档恢复） */
 function switchGameVersion(nextVersionId, announce = true) {
   const ver = getGameVersion(nextVersionId)
   if (ver.id === activeVersionId && announce) {
@@ -351,6 +355,7 @@ function renderDifficultySwitcher() {
 }
 
 /** 渲染顶部一键切换阵营皮肤按钮组 */
+const factionLogoIds = { caldari: 500001, minmatar: 500002, amarr: 500003, gallente: 500004 }
 const insignia = {
   classic: 'M10 1l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
   amarr: 'M2 15Q10 -8 18 15L10 5Z M10 9v10M6 14h8',
@@ -362,6 +367,10 @@ function renderFactionSwitcher() {
   if (!els.factionSwitcher) return
   els.factionSwitcher.innerHTML = FACTION_SKINS.map((skin) => {
     const active = skin.id === activeFactionId
+    const logoId = factionLogoIds[skin.id]
+    const logo = logoId
+      ? `<img src="https://images.evetech.net/corporations/${logoId}/logo?size=64" alt="" referrerpolicy="no-referrer" />`
+      : ''
     return `
       <button
         type="button"
@@ -371,9 +380,14 @@ function renderFactionSwitcher() {
         data-faction="${skin.id}"
         style="--pill-accent: ${skin.accent}"
         title="${skin.name} · ${skin.subtitle}"
-      ><svg aria-hidden="true" viewBox="0 0 20 20"><path d="${insignia[skin.id]}"/></svg>${skin.shortName}</button>
+      ><span class="faction-emblem" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="${insignia[skin.id]}"/></svg>${logo}</span>${skin.shortName}</button>
     `
   }).join('')
+  for (const img of els.factionSwitcher.querySelectorAll('img')) {
+    const reveal = () => img.classList.add('loaded')
+    if (img.complete && img.naturalWidth) reveal()
+    else img.addEventListener('load', reveal, { once: true })
+  }
 }
 
 /** 切换难度模式（先保存当前难度局中进度，再尝试恢复目标难度未完成对局或开启新局） */
@@ -461,7 +475,7 @@ function refreshShipVisuals() {
   syncHud(engine.getSnapshot())
   if (!els.kmModal.hidden && lastSummary) {
     const highestShip = getFactionShipConfig(lastSummary.maxTier, activeFactionId)
-    els.kmShipImg.src = renderShipIconDataUrl(lastSummary.maxTier, 120, activeFactionId)
+    els.kmShipImg.src = getSettlementShipImage(lastSummary.maxTier, activeFactionId)
     els.kmMaxShip.textContent = `Lv.${highestShip.level} ${highestShip.hullName}（${highestShip.shortName}）`
   }
 }
@@ -532,7 +546,10 @@ function syncHud(snapshot) {
   document.querySelectorAll('.carrier-guide').forEach(el => el.toggleAttribute('hidden', !snapshot.carrierEnabled))
   els.hudScore.textContent = formatIsk(snapshot.score)
   els.hudBest.textContent = `历史最佳 ${formatIsk(bestRecord.bestScore)}`
-  els.hudTitans.textContent = `${snapshot.titanCount} 艘`
+  els.hudTitans.textContent =
+    activeVersionId === '2.1'
+      ? `${snapshot.titanCount} / ${TITAN_FLEET_LIMIT}`
+      : `${snapshot.titanCount} 艘`
   els.hudShipCount.textContent = `在场 ${snapshot.shipCount} 艘`
 
   const nextShip = getFactionShipConfig(snapshot.nextTier, activeFactionId)
@@ -564,12 +581,10 @@ function syncHud(snapshot) {
   els.stageFrame.classList.toggle('is-warning', snapshot.dangerStatus === 'warning')
   els.stageFrame.classList.toggle('is-breach', snapshot.dangerStatus === 'breach')
 
-  // 底部超级武器双行操作条同步：第 1 行 GTFO 引力传输力场振荡器，第 2 行泰坦三大主动末日武器
+  // 七个技能固定同排，瞄准时切换到发射确认栏。
   if (els.shakeBar && els.stageHint && els.btnShake && els.shakeBtnText) {
     const showGtfo = Boolean(snapshot.allowShake)
-    const showLance = Boolean(
-      snapshot.lanceCharges > 0 || snapshot.isLanceAiming || snapshot.lanceActive
-    )
+    const showLance = snapshot.carrierEnabled
     const showBar = showGtfo || showLance
     els.shakeBar.hidden = !showBar
     els.stageHint.hidden = showBar
@@ -580,6 +595,7 @@ function syncHud(snapshot) {
     if (showGtfo && !snapshot.isLanceAiming) {
       const cdSec = Math.ceil((snapshot.shakeCooldownMs || 0) / 1000)
       const charges = snapshot.shakeCharges ?? 0
+      els.btnShake.dataset.state = !charges ? '已耗尽' : cdSec ? cdSec + 's' : '×' + charges
       if (charges <= 0) {
         els.shakeBtnText.textContent = '引力振荡器 · 已耗尽（合泰坦 +1）'
         els.btnShake.disabled = true
@@ -599,6 +615,14 @@ function syncHud(snapshot) {
     }
 
     if (els.shakeRowTitan) els.shakeRowTitan.hidden = !showLance
+    if (showLance && !snapshot.isLanceAiming) {
+      const shared = snapshot.lanceCharges ? '共用×' + snapshot.lanceCharges
+        : snapshot.maxTier >= 10 ? '已耗尽' : '需泰坦'
+      for (const btn of els.shakeRowTitan.querySelectorAll('button')) {
+        btn.dataset.state = snapshot.lanceActive && btn.id === 'btn-' + snapshot.activeWeaponType ? '发射中' : shared
+      }
+      carrierKey = ''
+    }
     const aimingLance = Boolean(snapshot.isLanceAiming && snapshot.lanceAimWeapon === 'lance')
     const aimingBoson = Boolean(snapshot.isLanceAiming && snapshot.lanceAimWeapon === 'boson')
     const aimingReaper = Boolean(snapshot.isLanceAiming && snapshot.lanceAimWeapon === 'reaper')
@@ -617,11 +641,11 @@ function syncHud(snapshot) {
           els.lanceBtnText.textContent = `${lanceCfg.shortName} ×${snapshot.lanceCharges}`
           els.btnLance.disabled = true
         } else if (aimingLance) {
-          els.lanceBtnText.textContent = `🎯 拖动/点击发射${lanceCfg.shortName}（反小船·点此取消）`
+          els.lanceBtnText.textContent = `🎯 ${lanceCfg.shortName}瞄准中`
           els.btnLance.disabled = false
         } else {
           els.lanceBtnText.textContent = `${lanceCfg.shortName} ×${snapshot.lanceCharges}`
-          els.btnLance.disabled = !snapshot.hasTitanOnBoard
+          els.btnLance.disabled = !snapshot.lanceCharges || !snapshot.hasTitanOnBoard
         }
       }
     }
@@ -637,11 +661,11 @@ function syncHud(snapshot) {
           els.bosonBtnText.textContent = `${BOSON_WEAPON_CONFIG.shortName} ×${snapshot.lanceCharges}`
           els.btnBoson.disabled = true
         } else if (aimingBoson) {
-          els.bosonBtnText.textContent = `🎯 拖动/点击发射玻色力场（反旗舰·点此取消）`
+          els.bosonBtnText.textContent = `🎯 玻色力场瞄准中`
           els.btnBoson.disabled = false
         } else {
           els.bosonBtnText.textContent = `${BOSON_WEAPON_CONFIG.shortName} ×${snapshot.lanceCharges}`
-          els.btnBoson.disabled = !snapshot.hasTitanOnBoard
+          els.btnBoson.disabled = !snapshot.lanceCharges || !snapshot.hasTitanOnBoard
         }
       }
     }
@@ -658,11 +682,11 @@ function syncHud(snapshot) {
           els.reaperBtnText.textContent = `${reaperCfg.shortName} ×${snapshot.lanceCharges}`
           els.btnReaper.disabled = true
         } else if (aimingReaper) {
-          els.reaperBtnText.textContent = `🎯 拖动/点击释放${reaperCfg.shortName}（100°清小船·点此取消）`
+          els.reaperBtnText.textContent = `🎯 ${reaperCfg.shortName}瞄准中`
           els.btnReaper.disabled = false
         } else {
           els.reaperBtnText.textContent = `${reaperCfg.shortName} ×${snapshot.lanceCharges}`
-          els.btnReaper.disabled = !snapshot.hasTitanOnBoard
+          els.btnReaper.disabled = !snapshot.lanceCharges || !snapshot.hasTitanOnBoard
         }
       }
     }
@@ -694,30 +718,40 @@ function openKillmailModal(summary) {
   const hasTitan = summary.titanCount > 0
 
   els.kmCard?.classList.toggle('has-titan', hasTitan)
+  els.kmCard?.classList.toggle('is-fleet-full', Boolean(summary.fleetFull))
   if (els.kmVersion) {
     els.kmVersion.textContent = verCfg.tag
     els.kmVersion.classList.toggle('is-legacy', Boolean(verCfg.isLegacy))
   }
   els.kmTime.textContent = formatEveTimestamp()
-  els.kmHeadline.textContent =
-    summary.titanCount >= 2
+  document.querySelector('#km-modal .km-badge').textContent = summary.fleetFull
+    ? 'VICTORY // 舰队满编' : 'KILL REPORT // 击毁报告'
+  els.kmHeadline.textContent = summary.fleetFull
+    ? '恭喜你合成满编泰坦舰队！'
+    : summary.titanCount >= 2
       ? '你的泰坦旗舰编队在吉他门口惨遭强拆'
       : summary.titanCount === 1
         ? `你的${highestShip.hullName}泰坦在吉他门口惨遭强拆`
         : '你的舰队在吉他门口惨遭强拆'
   if (els.kmLocation) {
-    els.kmLocation.textContent = `事发星系：吉他 (Jita 0.9) · ${diffMode.name} · ${verCfg.tag}`
+    els.kmLocation.textContent = `${summary.fleetFull ? "集结星系" : "事发星系"}：吉他 (Jita 0.9) · ${diffMode.name} · ${verCfg.tag}`
   }
 
-  els.kmShipImg.src = renderShipIconDataUrl(summary.maxTier, 120, activeFactionId)
+  els.kmShipImg.src = getSettlementShipImage(summary.maxTier, activeFactionId)
   els.kmMaxShip.textContent = `Lv.${highestShip.level} ${highestShip.hullName}（${highestShip.shortName}）`
   els.kmShipFlavor.textContent = highestShip.flavor
 
-  els.kmTitans.textContent = `${summary.titanCount} 艘`
+  els.kmTitans.textContent = summary.fleetFull
+    ? `${summary.titanCount} / ${TITAN_FLEET_LIMIT}（满编）`
+    : `${summary.titanCount} 艘`
   els.kmScore.textContent = formatIsk(summary.score)
   els.kmBest.textContent = `${record.bestTitans} 艘泰坦 · ${formatIsk(record.bestScore)}`
   els.kmNewRecord.hidden = !(isNewScoreRecord || isNewTitanRecord)
   if (els.kmShareFallback) els.kmShareFallback.hidden = true
+  els.btnSavePoster.textContent = summary.fleetFull ? '🏆 保存满编纪念图' : '🖼️ 保存战损图'
+  els.btnPlayAgain.textContent = summary.fleetFull
+    ? '↺ 再来一局（开启新舰队）'
+    : '↺ 再来一局（激活克隆体）'
 
   // 判断是否打败了通过链接发起挑战的群友
   const beatChallenger =
@@ -727,6 +761,8 @@ function openKillmailModal(summary) {
   els.kmChallengeWin.hidden = !beatChallenger
 
   els.kmModal.hidden = false
+  $('km-modal-close').focus({ preventScroll: true })
+  els.kmModal.querySelector('.modal-card').scrollTop = 0
 }
 
 function closeAllModals() {
@@ -814,7 +850,8 @@ const engine = new TitanDropEngine({
     }
   },
   onMerge: ({ newTier, combo, isTitan }) => {
-    if (newTier === 9 && engine.carrierEnabled) showToast('超级航母就绪 · 大航武器充能 ×' + engine.carrierCharges, 2200)
+    if (newTier === 8 && engine.carrierEnabled) showToast('小旗舰就绪 · 定点击毁 ×' + engine.strikeCharges, 1800)
+    if (newTier === 9 && engine.carrierEnabled) showToast('大航就绪 · 铁骑轰炸 ×' + engine.carrierCharges, 2200)
     if (!isTitan) {
       sound.playMerge(newTier, combo)
     }
@@ -825,6 +862,7 @@ const engine = new TitanDropEngine({
     els.titanStatCard.classList.remove('is-celebrating')
     void els.titanStatCard.offsetWidth
     els.titanStatCard.classList.add('is-celebrating')
+    if (engine.fleetFull) return
     scheduleAutosave(300)
     const verCfg = getGameVersion(activeVersionId)
     showToast(
@@ -833,6 +871,12 @@ const engine = new TitanDropEngine({
         : `👑 恭喜！已成功手搓第 ${titanCount} 艘泰坦！`,
       3400
     )
+  },
+  onWeaponImpact: () => sound.playWeaponImpact(),
+  onWeaponKill: () => sound.playWeaponImpact(true),
+  onWeaponResolved: () => {
+    if (engine.shipBodies.size) persistCurrentRunNow()
+    else clearAutosaveState(activeDifficultyId, activeVersionId)
   },
   onLanceCharge: ({ weaponType, factionId }) => {
     sound.playDoomsdayCharge(weaponType === 'reaper' ? 0.5 : 0.6, weaponType === 'boson' ? 1.2 : 1.1)
@@ -845,7 +889,6 @@ const engine = new TitanDropEngine({
     showToast(`⚡ ${name} 正在以泰坦圆心聚能！`, 1400)
   },
   onLanceFire: ({ weaponType, factionId, hitCount, damagedCount, scoreGain }) => {
-    sound.playDoomsdayExplosion()
     scheduleAutosave(400)
     const name =
       weaponType === 'boson'
@@ -896,7 +939,7 @@ const engine = new TitanDropEngine({
       autosaveTimer = null
     }
     clearAutosaveState(activeDifficultyId, activeVersionId)
-    sound.playGameOver()
+    if (!summary.fleetFull) sound.playGameOver()
     openKillmailModal(summary)
   },
 })
@@ -905,6 +948,12 @@ const engine = new TitanDropEngine({
 function bindCanvasPointerControls() {
   const canvas = els.canvas
 
+  $('btn-single').onclick = () => {
+    sound.unlock()
+    if (engine.carrierAim?.kind === 'single') engine.carrierAim = null
+    else aimCarrier(engine,'single',210,350)
+    updateCarrierPanel()
+  }
   const moveTarget = e => {
     const pt = renderer.clientToWorld(e.clientX, e.clientY)
     aimCarrier(engine, engine.carrierAim.kind, pt.x, pt.y)
@@ -912,15 +961,84 @@ function bindCanvasPointerControls() {
   for (const btn of carrierButtons) {
     const kind = btn.dataset.carrier
     btn.style.setProperty('--weapon', weapons[kind].color)
-    btn.title = weapons[kind].hint
+    btn.title = kind === 'strike' ? '每合成一艘小旗舰可击毁一艘战列舰或更小的舰船' : '每合成一艘大航获得 1 次轰炸，合成泰坦后仍可使用剩余次数'
     btn.onclick = () => {
       sound.unlock()
       if (engine.carrierAim?.kind === kind) engine.carrierAim = null
       else aimCarrier(engine,kind,210,350)
     }
   }
-  canvas.addEventListener('pointerdown', (e) => {
+  const confirm = /** @type {HTMLButtonElement} */ ($('confirm-fire'))
+  const weapon = () => engine.carrierAim?.kind || (engine.isLanceAiming ? engine.lanceAimWeapon : '')
+  let selected = false
+  let target = null
+  let gesture = ''
+  const names = {lance:'长枪', boson:'玻色力场', reaper:'收割者'}
+  const syncWeaponAim = () => {
+    const kind = weapon()
+    const aiming = Boolean(kind && !engine.isGameOver)
+    if (!aiming) {
+      selected = false
+      target = null
+    }
+    if (aiming && target) {
+      if (engine.shipBodies.get(target.id) !== target) {
+        target = null
+        selected = false
+        showToast('目标已变化，请重新选择', 1200)
+      } else if (engine.carrierAim) {
+        Object.assign(engine.carrierAim, target.position)
+      }
+    }
+    if ($('weapon-confirm').hidden === aiming) {
+      $('weapon-confirm').hidden = !aiming
+      els.shakeBar.classList.toggle('weapon-aim', aiming)
+    }
+    if (aiming) {
+      const label = (weapons[kind]?.name || names[kind]) + (selected ? ' · 可调整' : ' · 请瞄准')
+      if ($('aim-label').textContent !== label) $('aim-label').textContent = label
+      confirm.disabled = !selected || activePointerId !== null
+    }
+  }
+  refreshWeaponAim = syncWeaponAim
+  const cancel = () => {
+    engine.carrierAim = null
+    engine.toggleLanceAiming(false)
+    syncWeaponAim()
+    updateCarrierPanel()
+  }
+  $('cancel-fire').onclick = cancel
+  const fire = () => {
     if (engine.isGameOver) return
+    if (engine.isLanceAiming) {
+      if (engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)) persistCurrentRunNow()
+    } else if (engine.carrierAim) {
+      const kind = engine.carrierAim.kind
+      if (fireCarrier(engine, activeFactionId)) {
+        if (kind === 'single') sound.playDoomsdayCharge(0.12, 0.65)
+        else sound.playDoomsdayCharge(0.5, 1.2)
+        if (kind === 'bomb') scheduleAutosave(3100)
+        else if (engine.shipBodies.size) persistCurrentRunNow()
+        else clearAutosaveState(activeDifficultyId, activeVersionId)
+      } else {
+        showToast(weapons[kind].hint, 1400)
+      }
+    }
+    syncWeaponAim()
+  }
+  confirm.onclick = () => {
+    syncWeaponAim()
+    if (weapon() && !confirm.disabled) fire()
+  }
+  els.shakeBar.addEventListener('click', syncWeaponAim)
+  canvas.addEventListener('pointerdown', (e) => {
+    if (engine.isGameOver || activePointerId !== null) return
+    gesture = weapon()
+    if (gesture) {
+      selected = false
+      target = null
+      syncWeaponAim()
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
     sound.unlock()
@@ -944,6 +1062,7 @@ function bindCanvasPointerControls() {
   })
 
   canvas.addEventListener('pointermove', (e) => {
+    if (weapon() && activePointerId !== e.pointerId) return
     if (engine.carrierAim) {
       if (e.pointerType === 'mouse' || activePointerId === e.pointerId) moveTarget(e)
       return
@@ -977,22 +1096,24 @@ function bindCanvasPointerControls() {
     } catch {
       // ignore
     }
-    if (engine.carrierAim) {
-      if (shouldDrop) {
-        moveTarget(e)
-        if (fireCarrier(engine)) {
-          sound.playDoomsdayCharge(0.5, 1.2)
-          scheduleAutosave(3100)
-        }
+    if (gesture !== weapon()) return
+    if (gesture) {
+      if (!shouldDrop || engine.isGameOver) {
+        cancel()
+        return
       }
-      return
-    }
-    if (engine.isLanceAiming) {
-      if (shouldDrop && !engine.isGameOver) {
-        const pt = renderer.clientToWorld(e.clientX, e.clientY)
-        engine.setLanceAimTarget(pt.x, pt.y)
-        engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)
+      const pt = renderer.clientToWorld(e.clientX, e.clientY)
+      if (engine.carrierAim) moveTarget(e)
+      else engine.setLanceAimTarget(pt.x, pt.y)
+      const rect = canvas.getBoundingClientRect()
+      selected = e.clientX >= rect.left && e.clientX <= rect.right &&
+        e.clientY >= rect.top && e.clientY <= rect.bottom
+      if (selected && (gesture === 'strike' || gesture === 'single')) {
+        target = strikeTarget(engine,engine.carrierAim)
+        selected = Boolean(target)
+        if (!selected) showToast(weapons[gesture].hint, 1300)
       }
+      syncWeaponAim()
       return
     }
     const worldX = renderer.clientXToWorldX(e.clientX)
@@ -1008,15 +1129,6 @@ function bindCanvasPointerControls() {
   // 键盘无障碍辅助操作（左右方向键 / A D 微调瞄准，空格/回车投放）
   window.addEventListener('keydown', (e) => {
     if (recordsDialog.open) return
-    if (engine.carrierAim && e.key === 'Escape') {
-      engine.carrierAim = null
-      return
-    }
-    if (e.key === 'Escape' && engine.isLanceAiming) {
-      engine.toggleLanceAiming(false)
-      showToast('已取消长枪末日武器瞄准', 1300)
-      return
-    }
     if (e.key === 'Escape' && els.versionModal && !els.versionModal.hidden) {
       els.versionModal.hidden = true
       return
@@ -1034,6 +1146,10 @@ function bindCanvasPointerControls() {
     ) {
       return
     }
+    if (weapon()) {
+      if (e.key === 'Escape') cancel()
+      return
+    }
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       engine.setAimX(engine.aimX - 18)
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
@@ -1048,11 +1164,7 @@ function bindCanvasPointerControls() {
       if (document.activeElement && document.activeElement.tagName === 'BUTTON') return
       e.preventDefault()
       sound.unlock()
-      if (engine.isLanceAiming) {
-        engine.fireDoomsdayWeapon(engine.lanceAimWeapon, activeFactionId)
-      } else {
-        engine.dropCurrentShip()
-      }
+      engine.dropCurrentShip()
     }
   })
 }
@@ -1104,7 +1216,7 @@ function showRecords() {
     const mode = getDifficultyMode(run.difficultyId).shortName
     const faction = getFactionSkin(run.factionId).shortName
     addRow(recent, mode + ' · ' + formatIsk(run.score) + ' · 泰坦 ×' + run.titanCount,
-      date + ' · v' + run.versionId + ' · ' + faction + ' · Lv.' + run.maxTier + ' · ' + Math.round(run.durationMs/1000) + ' 秒')
+      date + ' · ' + (run.versionId === '2.0' ? '内部测试' : 'v' + run.versionId) + ' · ' + faction + ' · Lv.' + run.maxTier + ' · ' + Math.round(run.durationMs/1000) + ' 秒')
   }
   recordsDialog.showModal()
 }
@@ -1162,6 +1274,10 @@ function bindUiEvents() {
 
   els.btnRestart.addEventListener('click', restartGame)
   els.btnPlayAgain.addEventListener('click', restartGame)
+  $('km-modal-close').addEventListener('click', () => {
+    els.kmModal.hidden = true
+    els.btnRestart.focus({ preventScroll: true })
+  })
 
   // 左上角神使级泰坦品牌图标（TypeID 11567）国服 ⇄ 欧服双图床回退
   if (els.brandAvatarIcon) {
@@ -1238,8 +1354,7 @@ function bindUiEvents() {
     }
     const entered = engine.toggleLanceAiming(true, 'lance')
     if (entered) {
-      const lanceCfg = getFactionLanceConfig(activeFactionId)
-      showToast(`🎯 请拖动/点击方向发射${lanceCfg.name}（秒杀常规小船 · 对旗舰低伤）`, 2600)
+      showToast('点击或拖动调整方向，松开后可确认或取消', 1800)
     } else {
       showToast('需场上存在泰坦且拥有末日充能才能发射', 1800)
     }
@@ -1256,7 +1371,7 @@ function bindUiEvents() {
     }
     const entered = engine.toggleLanceAiming(true, 'boson')
     if (entered) {
-      showToast('🎯 请拖动/点击方向释放玻色力场（50° 扇形重创旗舰 · 对小船低伤）', 2600)
+      showToast('点击或拖动调整方向，松开后可确认或取消', 1800)
     } else {
       showToast('需场上存在泰坦且拥有末日充能才能发射', 1800)
     }
@@ -1289,8 +1404,7 @@ function bindUiEvents() {
     }
     const entered = engine.toggleLanceAiming(true, 'reaper')
     if (entered) {
-      const reaperCfg = getFactionReaperConfig(activeFactionId)
-      showToast(`🎯 请拖动/点击方向释放${reaperCfg.name}（100° 横扫批量清小船）`, 2600)
+      showToast('点击或拖动调整方向，松开后可确认或取消', 1800)
     } else {
       showToast('需场上存在泰坦且拥有末日充能才能发射', 1800)
     }
@@ -1359,7 +1473,7 @@ function bindUiEvents() {
     if (e.target === els.guideModal) els.guideModal.hidden = true
   })
 
-  // 一键复制分级 QQ 群装逼文案 + 带参挑战链接
+  // 一键复制分级 QQ 群分享文案 + 带参挑战链接
   els.btnCopyShare.addEventListener('click', async () => {
     if (!lastSummary) return
     sound.playUiClick()
@@ -1369,12 +1483,13 @@ function bindUiEvents() {
       score: lastSummary.score,
       maxTier: lastSummary.maxTier,
       difficultyId: lastSummary.difficultyId,
+      fleetFull: lastSummary.fleetFull,
       shareUrl,
     })
     const copied = await copyToClipboard(shareText)
     if (copied) {
       if (els.kmShareFallback) els.kmShareFallback.hidden = true
-      showToast('✅ 战绩与挑战链接已复制，快去 QQ 群装逼！', 2800)
+      showToast('✅ 战绩与挑战链接已复制，快去 QQ 群炫耀一下吧！', 2800)
     } else {
       if (els.kmShareFallback && els.kmShareTextarea) {
         els.kmShareTextarea.value = shareText
@@ -1409,8 +1524,9 @@ function bindUiEvents() {
     if (!latestPosterDataUrl) return
     sound.playUiClick()
     const stamp = new Date().toISOString().slice(0, 10)
-    downloadPoster(latestPosterDataUrl, `合成大泰坦-战损单-${stamp}.png`)
-    showToast('⬇️ 战损图 PNG 已开始下载', 2200)
+    const filePrefix = lastSummary?.fleetFull ? '合成大泰坦-满编泰坦舰队' : '合成大泰坦-战损单'
+    downloadPoster(latestPosterDataUrl, `${filePrefix}-${stamp}.png`)
+    showToast(lastSummary?.fleetFull ? '⬇️ 满编纪念图 PNG 已开始下载' : '⬇️ 战损图 PNG 已开始下载', 2200)
   })
 
   const closePosterModal = () => {
@@ -1516,25 +1632,52 @@ void fetchGamePlayCount('titan', { officialOrigin: SITE_COMPLIANCE.siteUrl }).th
   if (stats) renderGlobalPlays(stats)
 })
 
-let carrierKey = ''
 function updateCarrierPanel() {
   const cd = Math.ceil(engine.carrierCooldown/1000)
   const aim = engine.carrierAim?.kind
-  const busy = engine.carrierAction?.kind
+  const busy = engine.singleShots.length ? 'single' : engine.carrierAction?.kind
   const count = engine.carrierCharges
   const ready = count && Boolean(carrierOrigin(engine))
-  const key = [engine.versionId,cd,aim,busy,count,ready,engine.isGameOver,Boolean(engine.activeLance)].join('/')
+  const hasTitan = Boolean(engine.lanceCharges && engine.findLanceOriginTitan())
+  const key = [engine.lanceCharges,hasTitan,engine.isLanceAiming,engine.versionId,engine.strikeCharges,cd,aim,busy,count,ready,engine.maxTier,engine.isGameOver,Boolean(engine.activeLance)].join('/')
   if (key === carrierKey) return
   carrierKey = key
   const blocked = Boolean(aim || busy)
-  $('shake-bar').classList.toggle('carrier-busy', blocked)
-  for (const row of els.shakeBar.querySelectorAll('.weapon-row')) row.toggleAttribute('inert', blocked)
+  const single = aim === 'single'
+  const button = /** @type {HTMLButtonElement} */ ($('btn-single'))
+  button.hidden = engine.isLanceAiming
+  button.disabled = !hasTitan || engine.isGameOver || Boolean(engine.activeLance) || (blocked && !single)
+  button.classList.toggle('is-aiming', single)
+  button.setAttribute('aria-pressed', String(single))
+  $('single-status').textContent = busy === 'single' ? '单体末日 · 发射中' : single ? '单体末日 · 点选旗舰' : '单体末日 ×' + engine.lanceCharges
+  els.shakeBar.classList.toggle('single-aim', single)
+  els.shakeBar.classList.toggle('carrier-busy', blocked && !single)
+  for (const row of els.shakeBar.querySelectorAll('.weapon-row')) {
+    row.toggleAttribute('inert', blocked && !(single && row === els.shakeRowTitan))
+  }
   if (!engine.carrierEnabled) return
-  const status = aim ? weapons[aim].hint+' · 松手发射 / 再点取消' :
-    busy ? weapons[busy].name+'执行中' : !ready ? '合成大航解锁' : cd ? '冷却 '+cd+'s' : '点击铁骑轰炸后拖动瞄准'
-  $('carrier-status').textContent = '大航 ×'+count+'  ·  '+status
+  let status = '铁骑轰炸 ×' + count
+  if (aim === 'bomb') status += ' · 瞄准中'
+  else if (busy === 'bomb') status += ' · 出击中'
+  else if (!count) status = engine.maxTier < 9 ? '铁骑轰炸 · 合成大航解锁' : '铁骑轰炸 · 已耗尽'
+  else if (!ready) status += ' · 需要大航或泰坦在场'
+  else if (cd) status += ' · 冷却 ' + cd + 's'
+  $('carrier-status').textContent = status
   for(const btn of carrierButtons){
-    btn.disabled = !ready || cd > 0 || engine.isGameOver || Boolean(engine.activeLance)
+    const strike = btn.dataset.carrier === 'strike'
+    if (strike) {
+      $('strike-status').textContent = aim === 'strike' ? '点选战列舰及以下 · 再点取消'
+        : engine.strikeCharges ? '定点击毁 ×' + engine.strikeCharges
+        : engine.maxTier < 8 ? '定点击毁 · 合成小旗舰解锁' : '定点击毁 · 已耗尽'
+    }
+    const charges = strike ? engine.strikeCharges : count
+    btn.dataset.state = busy === btn.dataset.carrier ? '出击中'
+      : !charges ? (engine.maxTier >= (strike ? 8 : 9) ? '已耗尽' : strike ? '需小旗舰' : '需大航')
+      : !strike && !ready ? '需母舰' : !strike && cd ? cd + 's' : '×' + charges
+    btn.hidden = Boolean(aim && !single && btn.dataset.carrier !== aim)
+    btn.disabled = Boolean(single || busy || engine.isGameOver || engine.activeLance ||
+      (strike ? !engine.strikeCharges : !ready || cd > 0))
+    btn.classList.toggle('is-aiming', btn.dataset.carrier === aim)
     btn.setAttribute('aria-pressed', String(btn.dataset.carrier === aim))
   }
 }
@@ -1563,6 +1706,7 @@ function frameLoop(nowMs) {
   const deltaMs = nowMs - lastFrameMs
   lastFrameMs = nowMs
   if (!recordsDialog.open) engine.step(deltaMs)
+  refreshWeaponAim()
   updateCarrierPanel()
   renderer.render(engine, nowMs)
   requestAnimationFrame(frameLoop)

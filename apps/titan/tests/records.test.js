@@ -21,3 +21,31 @@ it('最近三局按结算倒序跨难度保存，历史最高独立保留', () =
     vi.unstubAllGlobals()
   }
 })
+
+it('内部版偏好回到当前版，旧进度只接续一次，已有存档优先且怀旧版隔离', async () => {
+  const { loadAutosaveState, clearAutosaveState, loadVersionPreference } = await import('../src/utils/storage.js')
+  const prefix = 'eve_titan_drop_autosave_v1_'
+  const legacy = JSON.stringify({version:1,versionId:'2.0',score:120})
+  const data = new Map([
+    ['eve_titan_drop_version_v1','2.0'],
+    [prefix+'easy',legacy], [prefix+'normal',legacy],
+    [prefix+'2.1_normal',JSON.stringify({version:1,versionId:'2.1',score:500})],
+  ])
+  vi.stubGlobal('localStorage', {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key,value) => data.set(key,value),
+    removeItem: key => data.delete(key),
+  })
+  try {
+    expect(loadVersionPreference()).toBe('2.1')
+    expect(loadAutosaveState('easy','1.0')).toBeNull()
+    expect(loadAutosaveState('easy')).toMatchObject({versionId:'2.1',score:120})
+    expect(loadAutosaveState('normal').score).toBe(500)
+    for (const mode of ['easy','normal']) {
+      clearAutosaveState(mode)
+      expect(loadAutosaveState(mode)).toBeNull()
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

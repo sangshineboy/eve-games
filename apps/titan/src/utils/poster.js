@@ -8,6 +8,7 @@ import {
   DEFAULT_DIFFICULTY_ID,
   DEFAULT_FACTION_ID,
   GAME_CONFIG,
+  TITAN_FLEET_LIMIT,
   getDifficultyMode,
   getFactionShipConfig,
 } from '../config/ships.js'
@@ -18,6 +19,7 @@ const POSTER_W = 750
 const POSTER_H = 1220
 
 function getCommanderTitle(titanCount, maxTier) {
+  if (titanCount >= TITAN_FLEET_LIMIT) return '新伊甸满编泰坦总司令'
   if (titanCount >= 3) return '新伊甸超级舰队大元帅'
   if (titanCount >= 2) return '旗舰编队总司令'
   if (titanCount === 1) return '泰坦级认证舰长'
@@ -50,7 +52,7 @@ export function resolveSiteWatermark() {
  * 合成高仿 EVE Killmail 竖版 PNG 战损图
  * @param {{
  *   boardCanvas?: HTMLCanvasElement | null,
- *   summary: { score: number, titanCount: number, maxTier: number, mergeCount?: number },
+ *   summary: { score: number, titanCount: number, maxTier: number, fleetFull?: boolean, mergeCount?: number },
  *   bestRecord?: { bestScore: number, bestTitans: number },
  *   watermark?: string,
  * }} options
@@ -73,7 +75,7 @@ export function generateKillmailPoster(options) {
   const highestShip = getFactionShipConfig(summary.maxTier, factionId)
   const diffMode = getDifficultyMode(summary.difficultyId || DEFAULT_DIFFICULTY_ID)
   const commanderTitle = getCommanderTitle(summary.titanCount, summary.maxTier)
-  const headline = getHeadline(summary.titanCount)
+  const headline = summary.fleetFull ? "恭喜你合成满编泰坦舰队！" : getHeadline(summary.titanCount)
 
   // 1. 深空底色
   const bg = ctx.createLinearGradient(0, 0, 0, POSTER_H)
@@ -140,7 +142,7 @@ export function generateKillmailPoster(options) {
   ctx.font = '700 22px "JetBrains Mono", Consolas, monospace'
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
-  ctx.fillText('EVE KILL REPORT // 合成大泰坦', 60, 70)
+  ctx.fillText(summary.fleetFull ? 'VICTORY // 舰队满编' : 'EVE KILL REPORT // 合成大泰坦', 60, 70)
 
   ctx.fillStyle = '#94a3b8'
   ctx.font = '600 18px "JetBrains Mono", Consolas, monospace'
@@ -192,7 +194,7 @@ export function generateKillmailPoster(options) {
   }
 
   // 缩略图右上角角标（展示当前游玩版本号）
-  const versionBadge = summary.versionTag || 'v2.0'
+  const versionBadge = summary.versionTag || 'v2.1'
   ctx.fillStyle = 'rgba(3, 9, 22, 0.86)'
   ctx.beginPath()
   ctx.roundRect(frameX + frameW - 154, frameY + 12, 142, 30, 6)

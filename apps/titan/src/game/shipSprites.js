@@ -590,3 +590,18 @@ export function renderShipIconDataUrl(tier, size = 72, factionId = activeFaction
     return ''
   }
 }
+
+/** 结算卡片单独展示完整舰船，跳过战场护盾与圆形裁剪。 */
+export function getSettlementShipImage(tier, factionId = activeFactionId) {
+  const ship = getFactionShipConfig(tier, factionId)
+  const asset = shipAssetCache.get(getAssetKey(ship.factionId, tier))
+  if (asset?.img) return asset.img.src
+
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 192
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  ctx.translate(96, 96)
+  drawShipSilhouette(ctx, tier, 84, ship.shield)
+  return canvas.toDataURL()
+}

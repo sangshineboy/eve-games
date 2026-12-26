@@ -733,6 +733,40 @@ export class SoundEngine {
     })
   }
 
+  /** 命中用短促金属撞击，击毁增加低频冲击与碎片余响。 */
+  playWeaponImpact(destroyed = false) {
+    const ctx = this._ensureReady()
+    if (!ctx) return
+    const now = ctx.currentTime
+    const out = this._sfxOut(ctx)
+    const duration = destroyed ? 0.86 : 0.19
+    const noise = ctx.createBufferSource()
+    noise.buffer = this._getNoiseBuffer(ctx, destroyed ? 'pink' : 'white')
+    const filter = ctx.createBiquadFilter()
+    filter.type = destroyed ? 'lowpass' : 'bandpass'
+    filter.frequency.setValueAtTime(destroyed ? 3600 : 4600, now)
+    filter.frequency.exponentialRampToValueAtTime(destroyed ? 110 : 800, now + duration)
+    const burst = ctx.createGain()
+    burst.gain.setValueAtTime(0.001, now)
+    burst.gain.linearRampToValueAtTime(destroyed ? 0.36 : 0.22, now + 0.006)
+    burst.gain.exponentialRampToValueAtTime(0.001, now + duration)
+    noise.connect(filter).connect(burst).connect(out)
+    this._sendToSpace(burst, destroyed ? 0.3 : 0.1)
+    noise.start(now, 0, duration)
+
+    const hit = ctx.createOscillator()
+    const gain = ctx.createGain()
+    hit.type = destroyed ? 'sine' : 'triangle'
+    hit.frequency.setValueAtTime(destroyed ? 145 : 980, now)
+    hit.frequency.exponentialRampToValueAtTime(destroyed ? 32 : 110, now + duration * 0.55)
+    gain.gain.setValueAtTime(0.001, now)
+    gain.gain.linearRampToValueAtTime(destroyed ? 0.25 : 0.14, now + 0.009)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration)
+    hit.connect(gain).connect(out)
+    hit.start(now)
+    hit.stop(now + duration)
+  }
+
   /**
    * 双泰坦相撞触发末日武器满载充能 + 终极齐射大爆炸 v2：
    * 0.56s 末日武器超载涡轮充能 → 50ms 真空吸气停顿 → 构造级次低音轰击 + 双频段等离子撕裂 + 武器冷却余震

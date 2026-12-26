@@ -33,9 +33,7 @@ function getRecordKey(difficultyId = DEFAULT_DIFFICULTY_ID) {
 function getAutosaveKey(difficultyId = DEFAULT_DIFFICULTY_ID, versionId = CURRENT_VERSION_ID) {
   const ver = getGameVersion(versionId).id
   const diff = getDifficultyMode(difficultyId).id
-  return ver === '2.0'
-    ? `${AUTOSAVE_KEY_PREFIX}${diff}`
-    : `${AUTOSAVE_KEY_PREFIX}${ver}_${diff}`
+  return `${AUTOSAVE_KEY_PREFIX}${ver}_${diff}`
 }
 
 /** 读取指定版本与难度的局中自动存档（用于断点续玩） */
@@ -45,7 +43,23 @@ export function loadAutosaveState(
 ) {
   try {
     if (typeof localStorage === 'undefined') return null
-    const raw = localStorage.getItem(getAutosaveKey(difficultyId, versionId))
+    const key = getAutosaveKey(difficultyId, versionId)
+    const raw = localStorage.getItem(key)
+    // 内部版使用无版本号的键。仅首次接续，避免重开后旧局再次出现。
+    if (getGameVersion(versionId).id === '2.1' && !localStorage.getItem(key + '_checked')) {
+      const legacyKey = AUTOSAVE_KEY_PREFIX + getDifficultyMode(difficultyId).id
+      const legacy = localStorage.getItem(legacyKey)
+      if (legacy) {
+        const old = !raw && JSON.parse(legacy)
+        if (old?.version === 1 && old.versionId === '2.0') {
+          const migrated = { ...old, versionId: '2.1' }
+          localStorage.setItem(key, JSON.stringify(migrated))
+          localStorage.setItem(key + '_checked', '1')
+          return migrated
+        }
+        try { localStorage.setItem(key + '_checked', '1') } catch { /* 仍可读取已有存档 */ }
+      }
+    }
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null

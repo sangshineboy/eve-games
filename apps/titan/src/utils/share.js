@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_DIFFICULTY_ID,
   SHIPS,
+  TITAN_FLEET_LIMIT,
   getDifficultyMode,
   getShipConfig,
 } from '../config/ships.js'
@@ -90,6 +91,9 @@ export function buildChallengeBannerText(challenge) {
     challenge.d && challenge.d !== DEFAULT_DIFFICULTY_ID
       ? `（${getDifficultyMode(challenge.d).name}）`
       : ''
+  if (challenge.t >= TITAN_FLEET_LIMIT) {
+    return `群友向你发起挑战${diffTag}：TA 刚刚合出了 ${TITAN_FLEET_LIMIT} 艘满编泰坦舰队（估值 ${iskText}），你能追平满编或超越估值吗？`
+  }
   return `群友向你发起挑战${diffTag}：TA 刚刚合出了 ${challenge.t} 艘泰坦（估值 ${iskText}），你能打败 TA 吗？`
 }
 
@@ -99,6 +103,9 @@ export function buildChallengeBannerText(challenge) {
  * @param {number} maxTier
  */
 export function buildFleetEmojiLine(titanCount, maxTier) {
+  if (titanCount >= TITAN_FLEET_LIMIT) {
+    return `【满编泰坦舰队】👑×${titanCount} 🌟⚓🛡️🏆`
+  }
   if (titanCount >= 2) {
     const crowns = '👑'.repeat(Math.min(5, titanCount))
     return `【旗舰编队】${crowns}${titanCount > 5 ? `×${titanCount}` : ''} 🌟⚓🛡️`
@@ -115,7 +122,7 @@ export function buildFleetEmojiLine(titanCount, maxTier) {
 }
 
 /**
- * 生成分级 QQ 群战绩装逼文案（严格按 0 艘 / 1 艘 / 2 艘及以上三档区分）
+ * 生成分级 QQ 群战绩分享文案（严格按 0 艘 / 1 艘 / 2 艘及以上三档区分）
  * @param {{ titanCount: number, score: number, maxTier: number, shareUrl: string, difficultyId?: string }} data
  * @returns {string}
  */
@@ -141,6 +148,14 @@ export function buildShareText(data) {
   if (titanCount === 1) {
     return (
       `我在《合成大泰坦》${modeTag}里硬生生手搓出了 1 艘泰坦！总估值 ${iskText}，服不服？来试试你能合几艘\n` +
+      `${emojiLine}\n` +
+      `👉 ${link}`
+    )
+  }
+
+  if (data.fleetFull || titanCount >= TITAN_FLEET_LIMIT) {
+    return (
+      `🏆 我在《合成大泰坦》${modeTag}里肝出了 ${TITAN_FLEET_LIMIT} 艘满编泰坦舰队，达成新伊甸舰队上限通关！（总估值 ${iskText}）谁还能来碰一碰？\n` +
       `${emojiLine}\n` +
       `👉 ${link}`
     )
